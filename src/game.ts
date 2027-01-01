@@ -35,7 +35,7 @@ export class Game {
   /** Draws again without moving anything: pause and menus. */
   still() { this.draw(); }
   private live: LiveMirror | null = null;
-  private draw(first = false) { this.world.reflect(); if (this.q.probe) { if (!this.live) { this.live = new LiveMirror(this.r, this.world.scene, this.q.probe); this.live.use(this.car.root); first = true; } this.live.update(this.car.root, first); } this.world.look.render(); }
+  private draw(first = false) { if (!first) this.world.reflect(); if (this.q.probe) { if (!this.live) { this.live = new LiveMirror(this.r, this.world.scene, this.q.probe); this.live.use(this.car.root); first = true; } this.live.update(this.car.root, first); } this.world.look.render(); }
   /** Headlamps: the player's first, then every rival's. */
   private beams() { const f = (m: CarModel) => ({ root: m.root, at: [Math.abs(m.def.lampF[0]), m.def.lampF[1] + m.def.lift, m.def.lampF[2]] as [number, number, number], on: 1 }); this.world.beams = [f(this.car), ...this.rivals.map(f)]; }
   private place(dt: number) { this.rig.update(dt, this.race, this.car.root, this.car.def.belt + this.car.def.lift, this.orbit); this.world.target.copy(this.cam.position).lerp(this.car.root.position, 0.5); { const d = this.cam.getWorldDirection(this.v); this.world.target.addScaledVector(d, this.q.range * 0.5); } this.cam.updateMatrixWorld(); }
