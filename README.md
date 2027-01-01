@@ -39,6 +39,10 @@ Opening `dist/index.html` by double click does not work, because browsers block 
 
 All keys can be changed under Settings.
 
+## Cars
+
+Twelve invented cars in two classes. **Street**: hot hatch, drift coupe, rally sedan, hillclimb prototype, sixties saloon, grand tourer. **Exotics**: nineties V12, sixties endurance racer, fifties open racer, hypercar, electric hypercar, off-road brute. Rivals drive the same class as you, and each class keeps its own best times.
+
 **How to drift.** Turn in, tap the handbrake, then hold the throttle and keep steering into the bend. Let go of the steering to come out. Link the next slide within 1.5 seconds to keep the chain. A clean chain fills the boost. Touching a wall halves the chain, a hard hit costs three quarters, and the multiplier resets.
 
 ## How it is built
@@ -87,7 +91,7 @@ Measured on an AMD Radeon 610M (one of the weakest built-in chips), at 1920 x 10
 ## Before you publish
 
 - [ ] `npm test` passes
-- [ ] `npm run build` ends without errors; `dist/` is about 4 MB
+- [ ] `npm run build` ends without errors; `dist/` is about 6 MB
 - [ ] `npm run preview`: title, lobby, race, pause, results all open, browser console is clean
 - [ ] Network tab shows requests to your own site only
 - [ ] 60 FPS at your quality level (Chrome: Ctrl/Cmd+Shift+P → "Show frames per second")

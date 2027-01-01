@@ -21,5 +21,7 @@ const fresh = (): Save => ({
 });
 function load(): Save { const f = fresh(); try { const s = JSON.parse(localStorage.getItem(KEY) ?? '{}'); return { ...f, ...s, setup: { ...f.setup, ...s.setup, tune: { ...f.setup.tune, ...s.setup?.tune } }, settings: { ...f.settings, ...s.settings }, keys: { ...f.keys, ...s.keys } }; } catch { return f; } }
 export const save = load();
+/** Exotics keep their own times, so a hypercar never wipes out a hatchback's record. */
+export const recordKey = (route: string, cls: string) => (cls === 'exotic' ? route + ':exotic' : route);
 export function store() { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* storage refused or full */ } }
 export function clearRecords() { save.records = {}; save.unlocked = []; save.bestDrift = 0; save.wins = 0; save.races = 0; store(); }

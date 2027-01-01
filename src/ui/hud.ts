@@ -1,6 +1,6 @@
 // HUD: speed, rev arc, boost, drift chain, place, splits, map and the climb profile. Plain DOM and two small canvases.
 import { clamp, DEG, formatTime, smoothstep } from '../core/math';
-import { save } from '../core/storage';
+import { recordKey, save } from '../core/storage';
 import type { Race, RaceEvent } from '../sim/race';
 import { LINK_TIME } from '../sim/drift';
 import { h } from './dom';
@@ -16,7 +16,7 @@ export class Hud {
       h('div.hud-mid', null, r('drift'), r('toast')), r('big'),
       h('div.hud-bl', null, this.map), h('div.hud-br', null, this.tach, h('div.speedo', null, r('speed', 'b'), r('unit', 'span', save.settings.units)), r('gear'), h('div.boost', null, r('fill'), h('span', null, 'BOOST'))));
     this.q.drift.append(r('angle', 'span'), r('points', 'b'), r('mult', 'i'), h('div.chain', null, r('timer'))); this.bg = document.createElement('canvas'); this.bg.width = this.map.width; this.bg.height = this.map.height; this.pbg = document.createElement('canvas'); this.pbg.width = this.prof.width; this.pbg.height = this.prof.height; this.drawStatic();
-    const b = save.records[race.route.id]; this.q.bestline.textContent = b?.time ? `Best ${formatTime(b.time)}` : 'No time set yet';
+    const b = save.records[recordKey(race.route.id, race.player.spec.cls)]; this.q.bestline.textContent = b?.time ? `Best ${formatTime(b.time)}` : 'No time set yet';
   }
   private drawStatic() {
     const t = this.race.track, g = this.bg.getContext('2d')!, W = this.bg.width, H = this.bg.height, p = 12 * this.ratio; let a = 1e9, b = -1e9, c = 1e9, d = -1e9; for (let i = 0; i < t.n; i++) { a = Math.min(a, t.x[i]); b = Math.max(b, t.x[i]); c = Math.min(c, t.z[i]); d = Math.max(d, t.z[i]); }
@@ -29,14 +29,14 @@ export class Hud {
 
   event(e: RaceEvent) {
     if (e.type === 'count') this.big(String(e.n), 'n'); if (e.type === 'go') this.big('GO', 'go'); if (e.type === 'bank') { this.q.drift.classList.remove('lost'); this.toast(`+${e.points.toLocaleString()}${e.clean ? '  clean' : ''}`, 'good'); this.bankT = 0.5; } if (e.type === 'lost') { this.toast(`Chain broken  −${e.points.toLocaleString()}`, 'bad'); }
-    if (e.type === 'sector') { const b = save.records[this.race.route.id]?.splits?.[e.i]; const d = b ? e.time - b : 0; this.toast(`Sector ${e.i + 1}  ${formatTime(e.time)}${b ? `  ${d < 0 ? '−' : '+'}${Math.abs(d).toFixed(2)}` : ''}`, b && d > 0 ? 'bad' : 'good', 2.6); this.q.splits.append(h('div', null, `S${e.i + 1} ${formatTime(e.time)}`, b ? h('i' + (d < 0 ? '.good' : '.bad') as 'i', null, `${d < 0 ? '−' : '+'}${Math.abs(d).toFixed(2)}`) : null)); }
+    if (e.type === 'sector') { const b = save.records[recordKey(this.race.route.id, this.race.player.spec.cls)]?.splits?.[e.i]; const d = b ? e.time - b : 0; this.toast(`Sector ${e.i + 1}  ${formatTime(e.time)}${b ? `  ${d < 0 ? '−' : '+'}${Math.abs(d).toFixed(2)}` : ''}`, b && d > 0 ? 'bad' : 'good', 2.6); this.q.splits.append(h('div', null, `S${e.i + 1} ${formatTime(e.time)}`, b ? h('i' + (d < 0 ? '.good' : '.bad') as 'i', null, `${d < 0 ? '−' : '+'}${Math.abs(d).toFixed(2)}`) : null)); }
     if (e.type === 'boostReady') this.toast('Boost full', 'good'); if (e.type === 'reset') this.toast('Back on the road', ''); if (e.type === 'place') { this.q.place.classList.remove('up', 'dn'); void this.q.place.offsetWidth; this.q.place.classList.add(e.up ? 'up' : 'dn'); }
   }
   big(s: string, cls = '') { const b = this.q.big; b.className = 'big'; void b.offsetWidth; b.textContent = s; b.className = `big show ${cls}`; }
   toast(s: string, cls = '', t = 1.6) { this.q.toast.textContent = s; this.q.toast.className = `toast show ${cls}`; this.toastT = t; }
 
   update(dt: number) {
-    const R = this.race, p = R.player, t = R.track, d = R.drift, Q = this.q; this.t += dt; const mph = save.settings.units === 'mph', v = Math.abs(p.vx) * (mph ? 2.237 : 3.6); Q.speed.textContent = String(Math.round(v)); Q.gear.textContent = p.reversing ? 'R' : R.phase === 'grid' ? 'N' : String(p.gear);
+    const R = this.race, p = R.player, t = R.track, d = R.drift, Q = this.q; this.t += dt; const mph = save.settings.units === 'mph', v = Math.abs(p.vx) * (mph ? 2.237 : 3.6); Q.speed.textContent = String(Math.round(v)); Q.gear.textContent = p.reversing ? 'R' : R.phase === 'grid' ? 'N' : p.spec.electric ? 'D' : String(p.gear);
     Q.fill.style.transform = `scaleX(${d.boost.toFixed(3)})`; Q.fill.classList.toggle('full', d.boost > 0.97); Q.fill.classList.toggle('use', p.boosting); this.dial(p.rpm / p.spec.redline, p.spec.redline);
     if (this.toastT > 0 && (this.toastT -= dt) <= 0) Q.toast.className = 'toast'; this.bankT = Math.max(0, this.bankT - dt);
     const on = d.chain > 0; Q.drift.classList.toggle('on', on); if (on) { Q.angle.textContent = `${Math.round(Math.abs(d.angle) / DEG)}°`; Q.points.textContent = Math.round(d.chain).toLocaleString(); Q.mult.textContent = `×${d.mult.toFixed(1).replace('.0', '')}`; Q.timer.style.transform = `scaleX(${clamp(d.active ? 1 : d.grace / LINK_TIME)})`; }
@@ -49,6 +49,6 @@ export class Hud {
   /** Rev arc: bone to yellow to red, with a needle edge instead of a needle. */
   private dial(r: number, red: number) {
     const c = this.tach, g = c.getContext('2d')!, W = c.width, H = c.height, k = this.ratio, x = W - 128 * k, y = H - 62 * k, R = 104 * k, a0 = Math.PI * 0.82, a1 = Math.PI * 1.98, A = (u: number) => a0 + (a1 - a0) * u; g.clearRect(0, 0, W, H); g.lineCap = 'butt'; g.lineWidth = 11 * k; g.strokeStyle = 'rgba(8,14,12,.5)'; g.beginPath(); g.arc(x, y, R, a0, a1); g.stroke(); g.strokeStyle = 'rgba(200,51,31,.75)'; g.beginPath(); g.arc(x, y, R, A(0.9), a1); g.stroke();
-    const u = clamp(r), hot = smoothstep(0.86, 0.95, u); g.strokeStyle = hot > 0.5 ? '#ff5a34' : u > 0.62 ? '#f0b51c' : '#f1ead9'; g.beginPath(); g.arc(x, y, R, a0, A(u)); g.stroke(); g.fillStyle = 'rgba(241,234,217,.8)'; g.font = `500 ${15 * k}px Teko`; g.textAlign = 'center'; g.textBaseline = 'middle'; const n = Math.ceil(red / 1000); for (let i = 0; i <= n; i++) { const q = A((i * 1000) / red); if (i * 1000 > red) break; g.fillText(String(i), x + Math.cos(q) * (R - 17 * k), y + Math.sin(q) * (R - 17 * k)); }
+    const u = clamp(r), hot = smoothstep(0.86, 0.95, u); g.strokeStyle = hot > 0.5 ? '#ff5a34' : u > 0.62 ? '#f0b51c' : '#f1ead9'; g.beginPath(); g.arc(x, y, R, a0, A(u)); g.stroke(); g.fillStyle = 'rgba(241,234,217,.8)'; g.font = `500 ${15 * k}px Teko`; g.textAlign = 'center'; g.textBaseline = 'middle'; const n = Math.ceil(red / 1000); for (let i = 0; i <= n; i += red > 10000 ? 4 : 1) { const q = A((i * 1000) / red); if (i * 1000 > red) break; g.fillText(String(i), x + Math.cos(q) * (R - 17 * k), y + Math.sin(q) * (R - 17 * k)); }
   }
 }

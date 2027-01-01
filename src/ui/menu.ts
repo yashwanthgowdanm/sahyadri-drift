@@ -1,10 +1,10 @@
 // MENU: title, lobby, settings, pause and results.
-import { CARS, carById, LIVERIES, type Livery } from '../data/cars';
+import { CARS, carById, type CarClass, LIVERIES, type Livery } from '../data/cars';
 import { DIFFICULTIES, type DifficultyId } from '../data/race';
 import { ROUTES, routeById, type RouteDef } from '../data/routes';
 import { QUALITY, type QualityId } from '../render/quality';
 import { clamp, formatTime, ordinal } from '../core/math';
-import { ACTION_NAMES, clearRecords, DEFAULT_KEYS, save, store, type Action } from '../core/storage';
+import { ACTION_NAMES, clearRecords, DEFAULT_KEYS, recordKey, save, store, type Action } from '../core/storage';
 import { keyName, type Input } from '../core/input';
 import { Track } from '../sim/track';
 import type { Race } from '../sim/race';
@@ -32,9 +32,9 @@ export class Menu {
   }
 
   lobby() {
-    const s = save.setup, H = this.hooks, set = (f: () => void, redraw = true) => { f(); store(); H.sound('move'); if (redraw) this.lobby(); }, R = routeById(s.route), st = routeStats(R), rec = save.records[R.id], car = carById(s.car), scroll = this.root.querySelector('.routes')?.scrollTop ?? 0, had = document.activeElement?.getAttribute('data-k');
+    const s = save.setup, H = this.hooks, set = (f: () => void, redraw = true) => { f(); store(); H.sound('move'); if (redraw) this.lobby(); }, R = routeById(s.route), st = routeStats(R), car = carById(s.car), rec = save.records[recordKey(R.id, car.cls)], own = CARS.filter((c) => c.cls === car.cls), scroll = this.root.querySelector('.routes')?.scrollTop ?? 0, had = document.activeElement?.getAttribute('data-k');
     const seg = <T extends string>(name: string, opts: [T, string][], v: T, on: (v: T) => void) => h('div.seg', { role: 'radiogroup', 'aria-label': name }, opts.map(([k, l]) => h('button', { role: 'radio', 'aria-checked': String(k === v), 'data-k': name + k, onclick: () => set(() => on(k)) }, l)));
-    const step = (i: number) => { const k = (CARS.findIndex((c) => c.id === s.car) + i + CARS.length) % CARS.length; set(() => { s.car = CARS[k].id; s.color = 0; }); H.carChanged(); };
+    const step = (i: number) => { const k = (own.findIndex((c) => c.id === s.car) + i + own.length) % own.length; set(() => { s.car = own[k].id; s.color = 0; }); H.carChanged(); };
     const liv = LIVERIES.find((l) => l.id === s.livery)!, stat = (n: string, v: number) => h('div.stat', null, h('span', null, n), h('i', null, h('b', { style: `transform:scaleX(${clamp(v).toFixed(2)})` })));
     const config = h('div.config', null,
         h('div.f', null, h('label', null, 'Difficulty'), seg('Difficulty', DIFFICULTIES.map((d) => [d.id, d.name] as [DifficultyId, string]), s.difficulty, (v) => (s.difficulty = v)), h('small', null, DIFFICULTIES.find((d) => d.id === s.difficulty)!.note)),
@@ -48,8 +48,8 @@ export class Menu {
       h('div.routes', { role: 'radiogroup', 'aria-label': 'Route' }, ROUTES.map((r) => h('button.route', { role: 'radio', 'aria-checked': String(r.id === s.route), 'data-k': 'route' + r.id, onclick: () => set(() => (s.route = r.id)) }, h('span.no', null, String(r.no)), h('span.nm', null, h('b', null, r.name), h('small', null, `${r.from} to ${r.to}`)), profile(r, 90, 30)))),
       h('aside.side', null, h('div.detail', null, h('div.head', null, h('p.native', null, R.native), h('h2', null, R.name), h('p', null, R.blurb), h('p.tags', null, R.tags.join(' · '))), plan(R, 300, 84),
         h('dl', null, ...([['Length', `${st.km.toFixed(1)} km`], ['Climb', `${st.climb} m`], ['Hairpins', String(st.hair)], ['Best time', rec?.time ? formatTime(rec.time) : 'Not driven'], ['Best drift', rec?.drift ? rec.drift.toLocaleString() : '0']] as const).flatMap(([a, b]) => [h('div', null, h('dt', null, a), h('dd', null, b))]))), config),
-      h('div.carbar', null, h('button.arrow', { 'aria-label': 'Previous car', 'data-k': 'prev', onclick: () => step(-1) }, '‹'), h('div.carname', null, h('h2', null, car.name), h('p', null, h('b', null, car.kind), ' ', car.blurb)), h('button.arrow', { 'aria-label': 'Next car', 'data-k': 'next', onclick: () => step(1) }, '›'),
-        h('div.stats', null, stat('Power', car.power / 265), stat('Grip', (car.grip - 1) / 0.48), stat('Top speed', (car.topSpeed - 40) / 25), stat('Slide', (0.84 - car.rearSlide) / 0.15)),
+      h('div.carbar', null, h('div.cls', null, seg<CarClass>('Class', [['street', 'Street'], ['exotic', 'Exotics']], car.cls, (v) => { if (v === car.cls) return; s.car = CARS.find((c) => c.cls === v)!.id; s.color = 0; setTimeout(() => H.carChanged()); }), h('small', null, `${own.indexOf(car) + 1} of ${own.length}. Rivals drive ${car.cls === 'exotic' ? 'exotics' : 'street cars'} too.`)), h('button.arrow', { 'aria-label': 'Previous car', 'data-k': 'prev', onclick: () => step(-1) }, '‹'), h('div.carname', null, h('h2', null, car.name), h('p', null, h('b', null, car.kind), ' ', car.blurb)), h('button.arrow', { 'aria-label': 'Next car', 'data-k': 'next', onclick: () => step(1) }, '›'),
+        h('div.stats', null, stat('Power', Math.sqrt(car.power / 760)), stat('Grip', (car.grip - 1) / 0.55), stat('Top speed', (car.topSpeed - 36) / 54), stat('Slide', (0.84 - car.rearSlide) / 0.17)),
         h('div.looks', null, h('div.sw', { role: 'radiogroup', 'aria-label': 'Livery' }, LIVERIES.map((l) => { const lock = !!l.unlock && !save.unlocked.includes(l.id); return h('button' + (lock ? '.lock' : '') as 'button', { role: 'radio', 'aria-checked': String(l.id === s.livery), title: lock ? `Locked. ${l.unlock}` : l.name, 'aria-label': lock ? `${l.name}, locked. ${l.unlock}` : l.name, 'aria-disabled': String(lock), 'data-k': 'liv' + l.id, style: `--a:${l.base || car.colors[s.color]};--b:${l.second}`, onclick: () => { if (lock) { H.sound('back'); note.textContent = `${l.name}: ${l.unlock!.toLowerCase()} to unlock`; return; } set(() => (s.livery = l.id)); H.carChanged(); } }); })), liv.base ? null : h('div.sw.dots', { role: 'radiogroup', 'aria-label': 'Colour' }, car.colors.map((c, i) => h('button', { role: 'radio', 'aria-checked': String(i === s.color), 'aria-label': `Colour ${i + 1}`, 'data-k': 'col' + i, style: `--a:${c};--b:${c}`, onclick: () => { set(() => (s.color = i)); H.carChanged(); } }))))));
     const note = h('p.note', { role: 'status' }); page.append(note); this.show(page); const rl = page.querySelector('.routes')!; rl.scrollTop = scroll; if (!scroll) { const on = rl.querySelector('[aria-checked=true]') as HTMLElement; rl.scrollTop = Math.max(0, on.offsetTop - 120); } (page.querySelector(had ? `[data-k="${had}"]` : '.go') as HTMLElement | null)?.focus({ preventScroll: true });
     for (const g of page.querySelectorAll<HTMLElement>('[role=radiogroup]')) g.addEventListener('keydown', (e) => { const d = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key]; if (!d) return; e.preventDefault(); const b = [...g.querySelectorAll<HTMLElement>('button')], i = b.indexOf(document.activeElement as HTMLElement), n = b[(i + d + b.length) % b.length]; n.focus(); if (!n.classList.contains('lock')) n.click(); });

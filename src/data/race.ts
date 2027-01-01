@@ -17,16 +17,16 @@ export const DIFFICULTIES: Difficulty[] = [
 ];
 export const difficultyById = (id: string) => DIFFICULTIES.find((d) => d.id === id) ?? DIFFICULTIES[1];
 
-export interface Rival { name: string; short: string; car: string; base: string; second: string; pattern: number; number: number; nerve: number }
+export interface Rival { name: string; short: string; car: string; /** what they bring to an exotics race */ exotic: string; base: string; second: string; pattern: number; number: number; nerve: number }
 /** Invented drivers. nerve -1..1 shifts pace a little, so the order is different every time but never random. */
 export const RIVALS: Rival[] = [
-  { name: 'Vikram Salunkhe', short: 'VIK', car: 'konkan', base: '#e8e6df', second: '#d6402a', pattern: 3, number: 21, nerve: 0.9 },
-  { name: 'Ananya Shetty', short: 'ANA', car: 'ghatrunner', base: '#0f6e66', second: '#f4d35e', pattern: 1, number: 7, nerve: 0.7 },
-  { name: 'Zubin Mistry', short: 'ZUB', car: 'deccan', base: '#5b1220', second: '#d9b166', pattern: 2, number: 44, nerve: 0.4 },
-  { name: 'Kaveri Gowda', short: 'KAV', car: 'sahyadri', base: '#e26a1c', second: '#14233a', pattern: 5, number: 18, nerve: 0.5 },
-  { name: 'Rohan D\'Souza', short: 'ROH', car: 'chikki', base: '#f2c218', second: '#1b4b8f', pattern: 1, number: 33, nerve: 0.1 },
-  { name: 'Meera Joshi', short: 'MEE', car: 'padmini', base: '#8fb8ad', second: '#fbf6e9', pattern: 2, number: 62, nerve: -0.1 },
-  { name: 'Imran Shaikh', short: 'IMR', car: 'konkan', base: '#173d7a', second: '#f0c02e', pattern: 3, number: 5, nerve: -0.3 },
-  { name: 'Tara Naik', short: 'TAR', car: 'chikki', base: '#c8331f', second: '#f4efe2', pattern: 4, number: 90, nerve: -0.5 },
-  { name: 'Suresh Poojary', short: 'SUR', car: 'padmini', base: '#1d1d1f', second: '#f0c02e', pattern: 2, number: 11, nerve: -0.8 },
+  { name: 'Vikram Salunkhe', short: 'VIK', car: 'konkan', exotic: 'indra', base: '#e8e6df', second: '#d6402a', pattern: 3, number: 21, nerve: 0.9 },
+  { name: 'Ananya Shetty', short: 'ANA', car: 'ghatrunner', exotic: 'vayu', base: '#0f6e66', second: '#f4d35e', pattern: 1, number: 7, nerve: 0.7 },
+  { name: 'Zubin Mistry', short: 'ZUB', car: 'deccan', exotic: 'arka', base: '#5b1220', second: '#d9b166', pattern: 2, number: 44, nerve: 0.4 },
+  { name: 'Kaveri Gowda', short: 'KAV', car: 'sahyadri', exotic: 'vidyut', base: '#e26a1c', second: '#14233a', pattern: 5, number: 18, nerve: 0.5 },
+  { name: 'Rohan D\'Souza', short: 'ROH', car: 'chikki', exotic: 'moti', base: '#f2c218', second: '#1b4b8f', pattern: 1, number: 33, nerve: 0.1 },
+  { name: 'Meera Joshi', short: 'MEE', car: 'padmini', exotic: 'arka', base: '#8fb8ad', second: '#fbf6e9', pattern: 2, number: 62, nerve: -0.1 },
+  { name: 'Imran Shaikh', short: 'IMR', car: 'konkan', exotic: 'gaur', base: '#173d7a', second: '#f0c02e', pattern: 3, number: 5, nerve: -0.3 },
+  { name: 'Tara Naik', short: 'TAR', car: 'chikki', exotic: 'moti', base: '#c8331f', second: '#f4efe2', pattern: 4, number: 90, nerve: -0.5 },
+  { name: 'Suresh Poojary', short: 'SUR', car: 'padmini', exotic: 'vayu', base: '#1d1d1f', second: '#f0c02e', pattern: 2, number: 11, nerve: -0.8 },
 ];

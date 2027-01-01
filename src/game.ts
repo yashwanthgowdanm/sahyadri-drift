@@ -33,7 +33,7 @@ export class Game {
   }
   /** Draws again without moving anything: pause and menus. */
   still() { this.world.look.render(); }
-  private place(dt: number) { this.rig.update(dt, this.race, this.car.root, this.car.def.belt, this.orbit); this.world.target.copy(this.cam.position).lerp(this.car.root.position, 0.5); { const d = this.cam.getWorldDirection(this.v); this.world.target.addScaledVector(d, this.q.range * 0.5); } this.cam.updateMatrixWorld(); }
+  private place(dt: number) { this.rig.update(dt, this.race, this.car.root, this.car.def.belt + this.car.def.lift, this.orbit); this.world.target.copy(this.cam.position).lerp(this.car.root.position, 0.5); { const d = this.cam.getWorldDirection(this.v); this.world.target.addScaledVector(d, this.q.range * 0.5); } this.cam.updateMatrixWorld(); }
 
   private poses(dt: number, c?: Controls) {
     const race = this.race, p = race.player, k = race.playerPose(), C = Math.cos(p.heading), S = Math.sin(p.heading); this.vel.set(C * p.vx - S * p.vy, 0, S * p.vx + C * p.vy); this.rough += ((race.feel.kind === 'rumble' ? 1 : race.feel.kind === 'gravel' ? 0.8 : 0.12) - this.rough) * damp(dt, 0.05);
@@ -51,8 +51,8 @@ export class Game {
       if (gravel && p.speed > 5 && Math.random() < dt * 40) W.puffs.emit(at.x, at.y + 0.1, at.z, this.vel.x * 0.3 + Math.random() - 0.5, 0.7 + Math.random(), this.vel.z * 0.3 + Math.random() - 0.5, 0.4, 2.8, 1.3, 0.3 * (1 - film * 0.7), this.dust); }
     race.rivals.forEach((a, i) => { const m = this.rivals[i]; if (!m.root.visible || m.root.position.distanceToSquared(this.cam.position) > 14000) return; const s = Math.abs(a.slide); if (film > 0.2 && a.v > 9) for (const k of [2, 3]) W.spray.emit(m.contact(k, this.v), { x: Math.cos(a.heading) * a.v, y: 0, z: Math.sin(a.heading) * a.v }, clamp((a.v / 36) ** 2 * film * 1.1) * dt * 60); else if (s > 0.2 && Math.random() < dt * 34 * s) { m.contact(Math.random() < 0.5 ? 2 : 3, this.v); W.puffs.emit(this.v.x, this.v.y + 0.1, this.v.z, 0, 0.6, 0, 0.5, 2.6, 1.3, 0.22, this.rubber); } });
     // exhaust: boost flames, and a pop or two when you lift
-    this.flame = Math.max(0, this.flame - dt); const tail = (s: number) => { this.v.set(s * 0.44, 0.27, -this.car.HL - 0.08); return this.car.root.localToWorld(this.v); }, C = Math.cos(p.heading), S = Math.sin(p.heading);
-    if (p.boosting || (p.lift > 0 && race.player.spec.turbo > 0 && Math.random() < dt * 16)) for (const s of [-1, 1]) { const q = tail(s), L = p.boosting ? 0.1 : 0.16; W.sparks.emit(q.x, q.y, q.z, this.vel.x - C * 3, 0.1, this.vel.z - S * 3, L * (0.7 + Math.random() * 0.6), true); }
+    this.flame = Math.max(0, this.flame - dt); const tail = (s: number) => { this.v.set(s * 0.44, 0.27 + this.car.def.lift, -this.car.HL - 0.08); return this.car.root.localToWorld(this.v); }, C = Math.cos(p.heading), S = Math.sin(p.heading);
+    if (!p.spec.electric && (p.boosting || (p.lift > 0 && race.player.spec.turbo > 0 && Math.random() < dt * 16))) for (const s of [-1, 1]) { const q = tail(s), L = p.boosting ? 0.1 : 0.16; W.sparks.emit(q.x, q.y, q.z, this.vel.x - C * 3, 0.1, this.vel.z - S * 3, L * (0.7 + Math.random() * 0.6), true); }
     void c; void t;
   }
 

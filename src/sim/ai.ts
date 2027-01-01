@@ -29,7 +29,7 @@ export class AiCar {
 
   constructor(readonly rival: Rival, readonly t: Track, readonly dif: Difficulty, s: number, d: number, private rand: () => number) {
     this.s = s; this.d = d; this.spec = carById(rival.car);
-    const pace = dif.skill * (1 + 0.022 * rival.nerve + 0.012 * (rand() - 0.5));
+    const pace = dif.skill * (this.spec.cls === 'exotic' ? 0.965 : 1) * (1 + 0.022 * rival.nerve + 0.012 * (rand() - 0.5));
     this.plan = speedPlan(t, t.lineKappa, this.spec.grip * 1.0 * t.def.grip * lerp(1, 0.77, t.def.mood.wet) * pace * pace, this.spec.topSpeed * lerp(0.9, 1, dif.exit), 7.6 * t.def.grip * lerp(0.75, 1, dif.skill));
     this.lane = (rand() - 0.5) * 2.4 * (1 - dif.precision); this.react = 0.12 + 0.4 * rand() * (1.3 - dif.skill); this.phase = rand() * 9; this.nextSlip = 8 + rand() * 40;
   }

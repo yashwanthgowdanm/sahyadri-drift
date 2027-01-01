@@ -4,7 +4,7 @@ import { Sound } from './audio/audio';
 import { carById, LIVERIES, type Livery } from './data/cars';
 import { routeById } from './data/routes';
 import { Input } from './core/input';
-import { save, store, type Action } from './core/storage';
+import { recordKey, save, store, type Action } from './core/storage';
 import { Game, makeRenderer } from './game';
 import type { CarLook } from './cars/model';
 import type { RaceEvent } from './sim/race';
@@ -39,10 +39,10 @@ async function startRace() {
   await g.load(async (p, w) => { show(p, w); await pause(); }); game = g; g.rig.mode = save.settings.camera; g.rig.snap(); hud = new Hud(g.race); document.body.append(hud.el); g.onEvent = (e) => onEvent(e); g.world.onThunder = (d) => sound.thunder(d); menu.hide(); sound.start(g.race); sound.quiet(false); touch.show(true); state = 'race'; last = performance.now(); if (document.hidden) pauseRace();
 }
 function onEvent(e: RaceEvent) {
-  hud?.event(e); if (e.type === 'count') sound.count(e.n); if (e.type === 'go') sound.count(0); if (e.type === 'wall') { sound.wall(e.force); input.rumble(120, Math.min(1, e.force / 8)); } if (e.type === 'bump') { sound.bump(e.force); input.rumble(70, 0.4); } if (e.type === 'cone') sound.cone(); if (e.type === 'bank') sound.bank(e.points); if (e.type === 'lost') sound.lost(); if (e.type === 'link') sound.link(); if (e.type === 'sector') { const b = save.records[game!.race.route.id]?.splits?.[e.i]; sound.sector(!b || e.time < b); } if (e.type === 'finish') finish();
+  hud?.event(e); if (e.type === 'count') sound.count(e.n); if (e.type === 'go') sound.count(0); if (e.type === 'wall') { sound.wall(e.force); input.rumble(120, Math.min(1, e.force / 8)); } if (e.type === 'bump') { sound.bump(e.force); input.rumble(70, 0.4); } if (e.type === 'cone') sound.cone(); if (e.type === 'bank') sound.bank(e.points); if (e.type === 'lost') sound.lost(); if (e.type === 'link') sound.link(); if (e.type === 'sector') { const b = save.records[recordKey(game!.race.route.id, game!.race.player.spec.cls)]?.splits?.[e.i]; sound.sector(!b || e.time < b); } if (e.type === 'finish') finish();
 }
 function finish() {
-  const g = game!, R = g.race, id = R.route.id, rec = (save.records[id] ??= {}), old = rec.time, news = { record: !old || R.finishTime < old, drift: R.drift.best > (rec.drift ?? 0), unlocked: [] as Livery[], old }; save.races++; if (news.record) { rec.time = R.finishTime; rec.splits = R.splits.slice(); rec.car = save.setup.car; } if (news.drift) rec.drift = R.drift.best; rec.place = Math.min(rec.place ?? 99, R.place); save.bestDrift = Math.max(save.bestDrift, R.drift.best);
+  const g = game!, R = g.race, id = recordKey(R.route.id, R.player.spec.cls), rec = (save.records[id] ??= {}), old = rec.time, news = { record: !old || R.finishTime < old, drift: R.drift.best > (rec.drift ?? 0), unlocked: [] as Livery[], old }; save.races++; if (news.record) { rec.time = R.finishTime; rec.splits = R.splits.slice(); rec.car = save.setup.car; } if (news.drift) rec.drift = R.drift.best; rec.place = Math.min(rec.place ?? 99, R.place); save.bestDrift = Math.max(save.bestDrift, R.drift.best);
   const give = (l: string) => { if (!save.unlocked.includes(l)) { save.unlocked.push(l); news.unlocked.push(LIVERIES.find((x) => x.id === l)!); } }; if (save.bestDrift >= 5000) give('truckart'); if (R.place === 1) { save.wins++; if (['pro', 'ace'].includes(save.setup.difficulty)) give('rim'); } store();
   sound.finish(R.place === 1); hud?.big(R.place === 1 ? 'WIN' : 'SUMMIT', 'go'); state = 'done'; doneT = 2.4; touch.show(false); g.orbit = false; result = () => { g.orbit = true; g.rig.snap(); hud?.el.remove(); menu.results(R, news); };
 }

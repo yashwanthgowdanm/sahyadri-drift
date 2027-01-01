@@ -33,7 +33,7 @@ export class Vehicle {
   constructor(readonly spec: CarSpec, readonly tune: Tune = { bias: 0, suspension: 'Sport' }, public assist = true) {
     this.sus = SUSPENSION[tune.suspension];
     // gear ratios in "metres per second at the red line"
-    this.ratios = Array.from({ length: spec.gears }, (_, i) => spec.topSpeed * 1.04 * Math.pow((i + 1) / spec.gears, 0.86) * lerp(0.8, 1, i / (spec.gears - 1)));
+    this.ratios = Array.from({ length: spec.gears }, (_, i) => spec.topSpeed * 1.04 * Math.pow((i + 1) / spec.gears, 0.86) * (spec.gears > 1 ? lerp(0.8, 1, i / (spec.gears - 1)) : 1));
   }
 
   get speed() { return Math.hypot(this.vx, this.vy); }
@@ -49,7 +49,7 @@ export class Vehicle {
     const p = this.spec, m = p.mass, bias = this.tune.bias;
     const lf = p.wheelbase * (1 - p.frontBias), lr = p.wheelbase * p.frontBias;  // axle distances from the centre of mass
     const v = this.speed, dir = this.vx < -0.3 ? -1 : 1, beta = this.beta;
-    const mu = p.grip * g.grip * this.sus.bumps ** (g.rough > 0.2 ? -1 : 1);
+    const mu = p.grip * (1 + (p.aero ?? 0) * (v / 60) ** 2) * g.grip * this.sus.bumps ** (g.rough > 0.2 ? -1 : 1);
 
     // --- steering: less lock at speed, quicker with stiff suspension
     const lockMax = p.steer * lerp(1, 0.2, smoothstep(6, 52, v));
@@ -68,16 +68,16 @@ export class Vehicle {
     const wheelV = Math.abs(this.vx) + this.spin * 9;
     const rpmWant = clamp((wheelV / top) * p.redline, p.idle, p.redline * 1.03);
     this.shift = Math.max(0, this.shift - dt);
-    const clutch = this.gear === 1 ? Math.max(rpmWant, lerp(p.idle, p.redline * 0.55, c.throttle)) : rpmWant;
+    const clutch = p.electric ? rpmWant : this.gear === 1 ? Math.max(rpmWant, lerp(p.idle, p.redline * 0.55, c.throttle)) : rpmWant;
     this.rpm += (clutch - this.rpm) * damp(dt, 0.045);
     if (!this.shift && dir > 0) {
       const up = this.gear < p.gears && wheelV > top * 0.965 && this.spin < 0.5, grounded = this.gear > 1 && Math.abs(this.vx) < this.ratios[this.gear - 2] * 0.74;
       if (up) { this.gear++; this.shift = 0.16; } else if (grounded) { this.gear--; this.shift = 0.1; }
     }
     const was = this.load; this.load = c.throttle;
-    this.lift = was > 0.6 && c.throttle < 0.2 && this.rpm > p.redline * 0.6 ? 0.45 : Math.max(0, this.lift - dt);
+    this.lift = !p.electric && was > 0.6 && c.throttle < 0.2 && this.rpm > p.redline * 0.6 ? 0.45 : Math.max(0, this.lift - dt);
     this.boostPsi += ((c.throttle * smoothstep(0.25, 0.6, this.rpm / p.redline)) - this.boostPsi) * damp(dt, c.throttle > 0.1 ? 0.35 : 0.08);
-    const r = this.rpm / p.redline, torque = 0.72 + 0.38 * Math.sin(Math.PI * clamp(r * 1.05)) - 0.25 * smoothstep(0.95, 1.03, r);
+    const r = this.rpm / p.redline, torque = p.electric ? 1 - 0.18 * smoothstep(0.55, 1, r) : 0.72 + 0.38 * Math.sin(Math.PI * clamp(r * 1.05)) - 0.25 * smoothstep(0.95, 1.03, r);
     const turbo = lerp(1, 0.78 + 0.3 * this.boostPsi, p.turbo);
     this.boosting = c.boost;
     let power = p.power * 1000 * torque * turbo * (c.boost ? 1.55 : 1);

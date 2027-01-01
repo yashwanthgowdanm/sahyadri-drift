@@ -40,7 +40,7 @@ export class Race {
     const slot = (i: number) => ({ s: t.startS - 4 - i * 6.2, d: (i % 2 ? 1 : -1) * 2.1 });
     const names = RIVALS.slice(); while (names.length > n - 1) names.splice((rand() * names.length) | 0, 1);
     names.sort((a, b) => b.nerve - a.nerve + (rand() - 0.5) * 0.9);
-    names.forEach((r, i) => { const p = slot(i); this.rivals.push(new AiCar(r, t, dif, p.s, p.d, rand)); });
+    const exotic = carById(setup.car).cls === 'exotic'; names.forEach((r0, i) => { const r = exotic ? { ...r0, car: r0.exotic } : r0, p = slot(i); this.rivals.push(new AiCar(r, t, dif, p.s, p.d, rand)); });
     const p = slot(n - 1); this.ps = p.s; this.pd = p.d; this.place = n;
     const spec = carById(setup.car); this.player = new Vehicle(spec, setup.tune, setup.assist);
     const w = t.place(p.s, p.d); this.player.reset(w.x, w.z, w.heading);
@@ -63,7 +63,7 @@ export class Race {
     this.clock += dt;
     if (this.phase === 'grid') {
       const n = Math.ceil(-this.clock); if (n !== this.lastCount && n <= 3 && n > 0) { this.events.push({ type: 'count', n }); } this.lastCount = n;
-      p.load = c.throttle; p.rpm += (lerp(p.spec.idle, p.spec.redline * 0.8, c.throttle) - p.rpm) * 0.05;
+      p.load = c.throttle; p.rpm += (lerp(p.spec.idle, p.spec.electric ? 0 : p.spec.redline * 0.8, c.throttle) - p.rpm) * 0.05;
       if (this.clock >= 0) { this.phase = 'race'; this.events.push({ type: 'go' }); }
       return;
     }
@@ -76,7 +76,7 @@ export class Race {
     const ready = this.drift.boost > 0.98; if (ready && !this.boostWas) this.events.push({ type: 'boostReady' }); this.boostWas = ready;
 
     // the road under the car
-    this.feel = this.surface.feel(this.ps, this.pd);
+    this.feel = this.surface.feel(this.ps, this.pd); if (this.feel.kind === 'gravel' && p.spec.offroad) this.feel.grip *= p.spec.offroad / 0.7;
     const i = clamp(Math.round(this.ps / DS), 2, t.n - 3), road = t.sample(t.heading, this.ps), grade = t.sample(t.grade, this.ps), bank = t.bank(this.ps);
     this.rel = wrapAngle(p.heading - road);
     const crest = clamp(1 + (p.speed ** 2 * (t.grade[i + 2] - t.grade[i - 2])) / (4 * DS * 9.81), 0.72, 1.25); // light over a crest, heavy in a dip
