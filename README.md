@@ -55,6 +55,12 @@ Knocks leave dents, scrapes, loose panels and dead headlamps. Cones, posts, crat
 
 Pause, then **Photo mode**: walk round the scene, choose lens, aperture, brightness and look, and save the picture. **Trace the light** replaces the live picture with a path-traced one that gets cleaner by the second. That part wants a real graphics card.
 
+## Offline play and updates
+
+Once the menu appears, the whole game (about 27 MB) is saved on the device in the background, so it then opens and plays without internet. On mobile data it asks first, in browsers that tell. **Settings → Game** shows the version, whether offline play is ready, and a button to check for updates.
+
+`vite build` writes `version.json`: every file with its hash and size. `src/core/update.ts` compares it with the saved copy when the game opens, when internet comes back and when you return to the page. It downloads only the files that changed, checks each against its hash, and then offers **Update now**; otherwise the new version starts at the next opening. It never interrupts a race. `public/sw.js` serves the saved copy; `offline-check` after the game's address shows how many files are saved. Raise `version` in `package.json` for each release; an update is recognised by its build even if you forget.
+
 ## How it is built
 
 ```

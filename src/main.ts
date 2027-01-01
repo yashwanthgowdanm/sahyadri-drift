@@ -5,6 +5,7 @@ import { carById, LIVERIES, type Livery } from './data/cars';
 import { routeById } from './data/routes';
 import { Input } from './core/input';
 import { recordKey, save, store, type Action } from './core/storage';
+import { updates } from './core/update';
 import { Game, makeRenderer } from './game';
 import type { CarLook } from './cars/model';
 import type { RaceEvent } from './sim/race';
@@ -72,7 +73,7 @@ async function boot() {
   try { renderer = makeRenderer(canvas); } catch { menu.failed('It needs WebGL 2. Try a current version of Chrome, Edge, Firefox or Safari, and check that hardware acceleration is switched on.'); return; }
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); state = 'boot'; menu.failed('The graphics card stopped responding. Reload the page, and choose a lower quality in Settings if it happens again.'); });
   await Promise.all(['500 20px Teko', '600 20px Teko', '600 20px Hind', '400 20px Hind'].flatMap((f) => [document.fonts.load(f, 'A1'), document.fonts.load(f, 'घाट')]).map((p) => p.catch(() => []))); if (!save.settings.probed) { const p = probe(renderer); save.settings.quality = p.pick; save.settings.probed = true; store(); }
-  requestAnimationFrame(loop); await openLobby(true);
+  requestAnimationFrame(loop); await openLobby(true); void updates.start();
 }
 // small window for automated checks and for the curious
 (window as unknown as Record<string, unknown>).sahyadri = { get state() { return state; }, get game() { return game; }, get lobby() { return lobby; }, get renderer() { return renderer; }, save, startRace, Game, menu, probe: () => probe(renderer) };

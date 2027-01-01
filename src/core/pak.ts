@@ -1,10 +1,12 @@
 // PAK: reads the packed models written by tools/blender/pack.py and tools/build-rigs.mjs.
 import * as THREE from 'three';
+import { BUILD } from './version';
 export type Slot = [number, number];
 export interface PakPart { p: Slot; n: Slot; i: Slot; c?: Slot; s?: Slot; u?: Slot; joints?: { n: string; p: number; at: [number, number, number] }[] }
 export interface Pak<H> { head: H & { scale?: number }; bin: ArrayBuffer; base: number }
 const base = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/', cache = new Map<string, Promise<Pak<never>>>();
-export const asset = (path: string) => base + path;
+/** The build id keeps a page on the files of its own version while a newer one is being saved. */
+export const asset = (path: string) => base + path + (BUILD === 'dev' ? '' : `?v=${BUILD}`);
 
 export function loadPak<H>(path: string): Promise<Pak<H>> {
   const hit = cache.get(path); if (hit) return hit as unknown as Promise<Pak<H>>;

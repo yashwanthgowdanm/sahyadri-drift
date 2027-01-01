@@ -15,7 +15,7 @@ export const makeRenderer = (canvas: HTMLCanvasElement) => { const r = new THREE
 export class Game {
   race: Race; world: World; cam = new THREE.PerspectiveCamera(56, 1, 0.12, 14000); rig = new CameraRig(this.cam); car!: CarModel; rivals: CarModel[] = []; time = 0; q: Quality; onEvent: (e: RaceEvent) => void = () => {}; orbit = false; auto = false; flair = 0;
   private v = new THREE.Vector3(); private vel = new THREE.Vector3(); private rubber = new THREE.Color('#d9d8d6'); private dust: THREE.Color; private frames = 0; private slow = 0; private dpr = 1; private stepDown = 0; fps = 60; private flame = 0; private rough = 0;
-  constructor(readonly r: THREE.WebGLRenderer, readonly setup: RaceSetup & { quality: QualityId }, readonly look: CarLook) { this.q = { ...QUALITY[setup.quality] }; this.race = new Race(setup); this.world = new World(r, this.race, this.cam, this.q); this.dust = new THREE.Color(this.race.route.rock === 'basalt' ? '#a08c74' : '#b98a66'); }
+  constructor(readonly r: THREE.WebGLRenderer, readonly setup: RaceSetup & { quality: QualityId }, readonly look: CarLook) { r.shadowMap.autoUpdate = true; /* the Low lobby behind us may have left it off */ this.q = { ...QUALITY[setup.quality] }; this.race = new Race(setup); this.world = new World(r, this.race, this.cam, this.q); this.dust = new THREE.Color(this.race.route.rock === 'basalt' ? '#a08c74' : '#b98a66'); }
 
   async load(tick: (p: number, what: string) => Promise<void>) {
     await loadCars(); await loadHero(this.setup.car); this.resize(); await this.world.build(tick); const wet = this.race.route.mood.wet, night = !!this.race.route.night, sc = this.world.scene;
