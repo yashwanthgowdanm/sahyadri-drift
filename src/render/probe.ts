@@ -10,4 +10,4 @@ export function probe(r: THREE.WebGLRenderer): { ms: number; pick: QualityId } {
   return { ms, pick: touch || ms > LIMITS[0] ? 'low' : ms > LIMITS[1] ? 'medium' : 'high' };
 }
 /** Milliseconds for the probe above which a chip gets Low, and below which it gets High. */
-const LIMITS = [1, 0.35];
+const LIMITS = [0.6, 0.25];
