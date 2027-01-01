@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import url from '../assets/cars.bin?url';
 import { clamp, damp } from '../core/math';
+import { mode } from '../render/lite';
 import { SURF_GLSL } from '../render/textures';
 
 interface Part { p: [number, number]; n: [number, number]; i: [number, number] }
@@ -30,7 +31,7 @@ const roundels = new Map<number, THREE.Texture>();
 function roundel(n: number) { const h = roundels.get(n); if (h) return h; const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d')!; if (n) { g.fillStyle = '#f5f1e6'; g.beginPath(); g.arc(64, 64, 60, 0, 7); g.fill(); g.fillStyle = '#121214'; g.font = '700 96px Teko, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(n), 64, 72); } const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; roundels.set(n, t); return t; }
 
 function paint(d: Def, base: string, second: string, pattern: number, number: number, wet: number) {
-  const m = new THREE.MeshPhysicalMaterial({ color: base, metalness: 0.28, roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.035 }), U = { uB: { value: new THREE.Color(second) }, uP: { value: pattern }, uD: { value: new THREE.Vector4(d.HL, d.belt, number ? 1 : 0, wet) }, tN: { value: roundel(number) }, uDirt: { value: 0.35 } }; m.userData.U = U;
+  const m = (mode.lite ? new THREE.MeshStandardMaterial({ color: base, metalness: 0.2, roughness: 0.3 }) : new THREE.MeshPhysicalMaterial({ color: base, metalness: 0.28, roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.035 })) as THREE.MeshPhysicalMaterial, U = { uB: { value: new THREE.Color(second) }, uP: { value: pattern }, uD: { value: new THREE.Vector4(d.HL, d.belt, number ? 1 : 0, wet) }, tN: { value: roundel(number) }, uDirt: { value: 0.35 } }; m.userData.U = U;
   m.onBeforeCompile = (s) => { Object.assign(s.uniforms, U); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vL, vLn;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvL = position; vLn = normal;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vL, vLn; uniform vec3 uB; uniform float uP, uDirt; uniform vec4 uD; uniform sampler2D tN; float gMud; ${SURF_GLSL} float ed(float x){ return smoothstep(-fwidth(x), fwidth(x), x); }`)
       .replace('#include <color_fragment>', `{ float z = vL.z / uD.x, y = vL.y, x = abs(vL.x), B = uD.y, k = 0.;
@@ -45,7 +46,7 @@ function paint(d: Def, base: string, second: string, pattern: number, number: nu
         float n = sN(vec2(vL.z * 6., y * 9.)) * .5 + sN(vec2(vL.z * 19., y * 23. + vL.x * 9.)) * .5; gMud = smoothstep(.66, .16, y + (n - .5) * .36) * uDirt * (1. - .4 * uD.w); diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.20, .105, .06), vec3(.10, .085, .07), uD.w), gMud); }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness, .85, gMud);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metalness * (1. - gMud);')
       .replace('#include <clearcoat_normal_fragment_begin>', '#include <clearcoat_normal_fragment_begin>').replace('material.clearcoat = clearcoat;', 'material.clearcoat = clearcoat;').replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\n material.clearcoat *= 1. - gMud;\n#endif'); };
-  m.customProgramCacheKey = () => 'paint'; return m;
+  m.customProgramCacheKey = () => 'paint' + mode.lite; return m;
 }
 const MAT = (() => { let c: Record<string, THREE.MeshStandardMaterial> | null = null; return () => (c ??= { glass: new THREE.MeshPhysicalMaterial({ color: '#07090b', roughness: 0.04, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.02 }), black: new THREE.MeshStandardMaterial({ color: '#0b0b0c', roughness: 0.62 }), chrome: new THREE.MeshStandardMaterial({ color: '#c8cbcc', roughness: 0.16, metalness: 1 }), rubber: new THREE.MeshStandardMaterial({ color: '#131314', roughness: 0.86 }), disc: new THREE.MeshStandardMaterial({ color: '#6c6a66', roughness: 0.35, metalness: 1 }), mixed: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.25 }) }); })();
 const shadeTex = (() => { let t: THREE.Texture | null = null; return () => { if (t) return t; const c = document.createElement('canvas'); c.width = 64; c.height = 128; const g = c.getContext('2d')!, im = g.createImageData(64, 128); for (let y = 0; y < 128; y++) for (let x = 0; x < 64; x++) { const u = Math.max(0, Math.abs(x / 63 - 0.5) * 2 - 0.58) / 0.42, v = Math.max(0, Math.abs(y / 127 - 0.5) * 2 - 0.72) / 0.28, a = Math.max(0, 1 - Math.hypot(u, v)); im.data[(y * 64 + x) * 4 + 3] = 200 * a * a * (3 - 2 * a); } g.putImageData(im, 0, 0); t = new THREE.CanvasTexture(c); return t; }; })();

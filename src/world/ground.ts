@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { clamp, fbm, lerp, ridged, smoothstep } from '../core/math';
 import type { Heightfield } from './heightfield';
+import { lit, mode } from '../render/lite';
 import { surf, SURF_GLSL } from '../render/textures';
 
 const TILE = 64;
@@ -9,7 +10,7 @@ export interface GroundInfo { group: THREE.Group; heightAt(x: number, z: number)
 
 export function groundMaterial(r: THREE.WebGLRenderer, hf: Heightfield) {
   const def = hf.track.def, g = surf(r, 'grass'), s = surf(r, 'soil'), l = surf(r, 'litter'), a = surf(r, 'laterite'), b = surf(r, 'basalt');
-  const m = new THREE.MeshStandardMaterial({ roughness: 1 }), wet = def.mood.wet;
+  const L = mode.lite, m = lit({ roughness: 1 }), wet = def.mood.wet;
   const U = { tG: { value: g.map }, tGn: { value: g.nrm }, tS: { value: s.map }, tSn: { value: s.nrm }, tL: { value: l.map }, tLn: { value: l.nrm }, tA: { value: a.map }, tAn: { value: a.nrm }, tB: { value: b.map }, tBn: { value: b.nrm },
     uRock: { value: new THREE.Vector2(def.rock === 'laterite' ? 1e4 : def.rock === 'basalt' ? -1e4 : hf.topY * 0.45, 40) }, uGrass: { value: new THREE.Vector4(def.grass, hf.topY, wet, def.forest) } };
   m.onBeforeCompile = (sh) => {
@@ -17,35 +18,35 @@ export function groundMaterial(r: THREE.WebGLRenderer, hf: Heightfield) {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aux; varying vec3 vWp, vWn, vAux;').replace('#include <project_vertex>', '#include <project_vertex>\n vWp = (modelMatrix * vec4(transformed, 1.)).xyz; vWn = objectNormal; vAux = aux;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
       varying vec3 vWp, vWn, vAux; uniform sampler2D tG, tGn, tS, tSn, tL, tLn, tA, tAn, tB, tBn; uniform vec2 uRock; uniform vec4 uGrass; ${SURF_GLSL} vec3 gN; float gR, gAo, gRk;
-      vec4 two(sampler2D t, vec2 u, float k){ return mix(texture2D(t, u), texture2D(t, mat2(.8, -.6, .6, .8) * u * .31 + 3.7), k); }
-      void rock(sampler2D t, sampler2D n, float sc, out vec4 c, out vec4 q, out vec3 off){ vec2 w = pow(abs(normalize(vWn.xz + 1e-4)), vec2(4.)); w /= w.x + w.y; vec3 p = vWp * sc; vec4 n1 = texture2D(n, p.zy), n2 = texture2D(n, p.xy); c = sq(texture2D(t, p.zy)) * w.x + sq(texture2D(t, p.xy)) * w.y; q = n1 * w.x + n2 * w.y; off = vec3(0., n1.y * 2. - 1., n1.x * 2. - 1.) * w.x + vec3(n2.xy * 2. - 1., 0.) * w.y; vec4 big = texture2D(t, p.zy * vec2(.13, .19) + .3) * w.x + texture2D(t, p.xy * vec2(.13, .19) + .3) * w.y; c.rgb *= .5 + big.a * 1.15; float fr = smoothstep(60., 210., distance(vWp, cameraPosition)); c = mix(c, vec4(big.rgb * big.rgb * (.75 + .5 * sN(vWp.xz * .012 + vWp.y * .03)), big.a), fr * .88); off *= 1. - fr * .75; }`)
+      vec4 two(sampler2D t, vec2 u, float k){ ${L ? 'return texture2D(t, u);' : ''} return mix(texture2D(t, u), texture2D(t, mat2(.8, -.6, .6, .8) * u * .31 + 3.7), k); }
+      void rock(sampler2D t, sampler2D n, float sc, out vec4 c, out vec4 q, out vec3 off){ ${L ? 'vec2 uv = (abs(vWn.x) > abs(vWn.z) ? vWp.zy : vWp.xy) * sc; c = sq(mix(texture2D(t, uv), texture2D(t, uv * .17 + .3), smoothstep(40., 190., distance(vWp, cameraPosition)))); c.rgb *= 1.05; q = vec4(.5, .5, .9, .5 + .5 * c.a); off = vec3(0.); return;' : ''} vec2 w = pow(abs(normalize(vWn.xz + 1e-4)), vec2(4.)); w /= w.x + w.y; vec3 p = vWp * sc; vec4 n1 = texture2D(n, p.zy), n2 = texture2D(n, p.xy); c = sq(texture2D(t, p.zy)) * w.x + sq(texture2D(t, p.xy)) * w.y; q = n1 * w.x + n2 * w.y; off = vec3(0., n1.y * 2. - 1., n1.x * 2. - 1.) * w.x + vec3(n2.xy * 2. - 1., 0.) * w.y; vec4 big = texture2D(t, p.zy * vec2(.13, .19) + .3) * w.x + texture2D(t, p.xy * vec2(.13, .19) + .3) * w.y; c.rgb *= .5 + big.a * 1.15; float fr = smoothstep(60., 210., distance(vWp, cameraPosition)); c = mix(c, vec4(big.rgb * big.rgb * (.75 + .5 * sN(vWp.xz * .012 + vWp.y * .03)), big.a), fr * .88); off *= 1. - fr * .75; }`)
       .replace('#include <map_fragment>', `{
-        float dist = length(vWp - cameraPosition), far = smoothstep(60., 320., dist), mac = sN(vWp.xz * .021) * .6 + sN(vWp.xz * .083) * .4, fine = sN(vWp.xz * .7), slope = 1. - vWn.y;
+        gRk = 0.; float dist = length(vWp - cameraPosition), far = smoothstep(60., 320., dist), mac = sN(vWp.xz * .021) * .6 + sN(vWp.xz * .083) * .4, fine = sN(vWp.xz * .7), slope = 1. - vWn.y;
         float k = mix(smoothstep(.35, .65, sN(vWp.xz * .13)), .5, far);
         // what grows here
         float alt = clamp(vWp.y / uGrass.y, 0., 1.3), woods = clamp(vAux.y + (mac - .5) * .7, 0., 1.);
-        vec4 gc = sq(two(tG, vWp.xz * .42, k)), gn = two(tGn, vWp.xz * .42, k), lc = sq(two(tL, vWp.xz * .38, k)), ln = two(tLn, vWp.xz * .38, k), sc = sq(two(tS, vWp.xz * .36, k)), sn = two(tSn, vWp.xz * .36, k);
+        vec4 gc = sq(two(tG, vWp.xz * .42, k)), gn = ${L ? 'vec4(.5, .5, .9, .8)' : 'two(tGn, vWp.xz * .42, k)'}, lc = sq(two(tL, vWp.xz * .38, k)), ln = ${L ? 'vec4(.5, .5, .9, .7)' : 'two(tLn, vWp.xz * .38, k)'}, sc = sq(two(tS, vWp.xz * .36, k)), sn = ${L ? 'vec4(.5, .5, .9, .8)' : 'two(tSn, vWp.xz * .36, k)'};
         vec3 lush = mix(vec3(1.02, 1.06, .82), vec3(1.55, 1.34, .82), smoothstep(.3, 1., alt) * uGrass.x * .8 * (1. - uGrass.z * .7)) * mix(.72, 1.25, mac);
         gc.rgb *= lush; gc.rgb = mix(gc.rgb, vec3(dot(gc.rgb, vec3(.33))) * vec3(1.7, 1.45, .8), .22 * (1. - uGrass.z));
         float wl = smoothstep(.45, .75, woods + (lc.a - gc.a) * .5); vec4 c = mix(gc, lc, wl), q = mix(gn, ln, wl);
         // from far away a wood is its crowns: lumpy, dark in the gaps
-        float crown = sN(vWp.xz * .16) * .6 + sN(vWp.xz * .37 + 5.) * .4; vec3 cn = vec3(sN(vWp.xz * .16 + vec2(.5, 0.)) - sN(vWp.xz * .16 - vec2(.5, 0.)), 0., sN(vWp.xz * .16 + vec2(0., .5)) - sN(vWp.xz * .16 - vec2(0., .5)));
+        float crown = sN(vWp.xz * .16) * .6 + sN(vWp.xz * .37 + 5.) * .4; vec3 cn = ${L ? 'vec3(0.)' : 'vec3(sN(vWp.xz * .16 + vec2(.5, 0.)) - sN(vWp.xz * .16 - vec2(.5, 0.)), 0., sN(vWp.xz * .16 + vec2(0., .5)) - sN(vWp.xz * .16 - vec2(0., .5)))'};
         vec3 can = mix(vec3(.018, .030, .012), vec3(.085, .118, .036), smoothstep(.25, .8, crown)) * mix(.8, 1.35, mac); float cw = far * smoothstep(.35, .6, woods) * smoothstep(.62, .4, slope); c.rgb = mix(c.rgb, can, cw);
         // earth at the roadside, washed down in tongues
         float so = smoothstep(.42, .72, vAux.x + (sc.a - .45) * .55 + (mac - .5) * .5); c = mix(c, sc, so); q = mix(q, sn, so);
         vec3 off = vec3(q.x * 2. - 1., 0., q.y * 2. - 1.) * 1.1 * (1. - far * .7) - cn * cw * 1.6;
         // rock wherever it is too steep for soil
-        float lat = 1. - smoothstep(uRock.x - uRock.y, uRock.x + uRock.y, vWp.y + (mac - .5) * 60.); vec4 rc, rq; vec3 ro;
+        if (slope > .12) { float lat = 1. - smoothstep(uRock.x - uRock.y, uRock.x + uRock.y, vWp.y + (mac - .5) * 60.); vec4 rc, rq; vec3 ro;
         if (lat > .5) rock(tA, tAn, .30, rc, rq, ro); else rock(tB, tBn, .17, rc, rq, ro);
         float rk = smoothstep(.30, .46, slope + (rc.a - .5) * .22 + (fine - .5) * .10 - wl * .03); rc.rgb *= mix(1., .62, vAux.z); rc.rgb = mix(rc.rgb, gc.rgb * .8, smoothstep(.55, .8, sN(vWp.xz * .3 + vWp.y * .24)) * smoothstep(.72, .45, slope) * .85);
-        c = mix(c, rc, rk); q = mix(q, rq, rk); off = mix(off, ro * 1.5 * (1. - far * .5), rk); gRk = rk;
+        c = mix(c, rc, rk); q = mix(q, rq, rk); off = mix(off, ro * 1.5 * (1. - far * .5), rk); gRk = rk; } float rk = gRk;
         // rain darkens everything that holds water
         c.rgb *= mix(1., .74, uGrass.z * .8); diffuseColor.rgb = c.rgb; gR = mix(q.b, .42, max(vAux.z, uGrass.z * .35) * (rk * .7 + .3)); gAo = mix(.5, 1., q.a) * mix(1., .72, cw * smoothstep(.6, .2, crown)); gN = normalize(normalize(vWn) + off); }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gR;')
       .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(gN, 0.)).xyz);')
       .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= gAo; reflectedLight.indirectSpecular *= gAo * mix(.35, 1., gRk);');
   };
-  m.customProgramCacheKey = () => 'ground'; return m;
+  m.customProgramCacheKey = () => 'ground' + L; return m;
 }
 
 class Builder {
@@ -110,7 +111,7 @@ export async function buildGround(r: THREE.WebGLRenderer, hf: Heightfield, tick:
   await tick(1);
 
   // sea and lake
-  const time = { value: 0 }; const water = new THREE.MeshStandardMaterial({ color: '#0d2b31', roughness: 0.16, metalness: 0 });
+  const time = { value: 0 }; const water = lit({ color: '#0d2b31', roughness: 0.16, metalness: 0 });
   water.onBeforeCompile = (s) => { s.uniforms.uTime = time; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <project_vertex>', '#include <project_vertex>\n vWp = (modelMatrix * vec4(transformed, 1.)).xyz;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vWp; uniform float uTime; ${SURF_GLSL} float wv(vec2 p){ return sN(p * .11 + uTime * .35) * 1.2 + sN(p * .31 - uTime * vec2(.5, .3)) * .5 + sN(p * 1.1 + uTime * .9) * .14; }`)
       .replace('#include <normal_fragment_maps>', '{ float d = length(vWp - cameraPosition), a = mix(.34, .05, smoothstep(40., 1600., d)), e = .35 + d * .004; vec3 n = normalize(vec3((wv(vWp.xz - vec2(e, 0.)) - wv(vWp.xz + vec2(e, 0.))) * a / e, 1., (wv(vWp.xz - vec2(0., e)) - wv(vWp.xz + vec2(0., e))) * a / e)); normal = normalize((viewMatrix * vec4(n, 0.)).xyz); }'); };

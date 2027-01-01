@@ -5,6 +5,7 @@ import { clamp, fbm, lerp, rng, smoothstep, TAU } from '../core/math';
 import type { Heightfield } from './heightfield';
 import { woodsAt } from './ground';
 import { DS } from '../sim/track';
+import { lit, mode } from '../render/lite';
 import { blit } from '../render/textures';
 
 // ---------- leaf pictures, drawn once on a canvas. Atlas 4 x 2 tiles of 256 px
@@ -75,7 +76,7 @@ function tuft(tile: number, w: number, h: number, cards: number) { const P = new
 // ---------- material
 const WIND = { value: new THREE.Vector4(0, 1, 0, 0) }; // time, strength
 function leafMaterial(tex: THREE.Texture, wet: number, o: { fadeIn?: number; fadeOut?: [number, number]; key: string }) {
-  const m = new THREE.MeshStandardMaterial({ map: tex, vertexColors: true, alphaTest: 0.42, side: THREE.DoubleSide, roughness: lerp(0.72, 0.42, wet) });
+  const m = lit({ map: tex, vertexColors: true, alphaTest: 0.42, side: THREE.DoubleSide, roughness: lerp(0.72, 0.42, wet) });
   const U = { uWind: WIND, uSunV: { value: new THREE.Vector3(0, 1, 0) }, uSunC: { value: new THREE.Color(0, 0, 0) } }; m.userData.U = U;
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, U);
@@ -90,13 +91,13 @@ function leafMaterial(tex: THREE.Texture, wet: number, o: { fadeIn?: number; fad
       .replace('#include <map_fragment>', `gBark = step(vMapUv.x, -.5); vec4 tx = texture2D(map, vMapUv); if (gBark > .5) { vec3 q = vWp * vec3(9., 2.2, 9.); float b = fract(sin(dot(floor(q), vec3(12.99, 78.2, 37.7))) * 43758.5); b = mix(.5, b, .45) + .18 * sin(vWp.y * 1.3 + vWp.x * 3.); tx = vec4(mix(vec3(.050,.042,.032), vec3(.165,.142,.112), clamp(b, 0., 1.)), 1.); } tx.a *= 1. + .35 * smoothstep(20., 70., length(vWp - cameraPosition)); diffuseColor *= tx;`)
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(vNormal); nonPerturbedNormal = normal;')   // both faces of a leaf take the light of the crown
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-       { vec3 V = normalize(vWp - cameraPosition); float thru = pow(max(dot(V, uSunV), 0.), 4.) * (1. - gBark); float sh = 1.;
-       #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+       { vec3 V = normalize(vWp - cameraPosition); float thru = ${mode.lite ? '.55 *' : ''} pow(max(dot(V, uSunV), 0.), 4.) * (1. - gBark); float sh = ${mode.lite ? '.45' : '1.'};
+       #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0 && ${mode.lite ? 0 : 1} == 1
          sh = getShadow(directionalShadowMap[0], directionalLightShadows[0].shadowMapSize, directionalLightShadows[0].shadowIntensity, directionalLightShadows[0].shadowBias, directionalLightShadows[0].shadowRadius, vDirectionalShadowCoord[0]);
        #endif
        reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.15, 1.25, .55) * uSunC * thru * sh * .5; }`);
   };
-  m.customProgramCacheKey = () => 'leaf' + o.key; return m;
+  m.customProgramCacheKey = () => 'leaf' + o.key + mode.lite; return m;
 }
 
 interface Item { kind: number; x: number; y: number; z: number; r: number; s: number; tint: number }
@@ -154,11 +155,11 @@ export class Plants {
     // mipmaps are made when the target is resolved; draw nothing once more to be sure
     { const keep = new THREE.ShaderMaterial({ vertexShader: 'void main(){ gl_Position = vec4(9.); }', fragmentShader: 'void main(){ gl_FragColor = vec4(0.); }' }), a = r.autoClear; r.autoClear = false; blit(r, keep, rt); r.autoClear = a; keep.dispose(); }
     const base = new THREE.PlaneGeometry(2, 1).translate(0, 0.5, 0);
-    const m = new THREE.MeshStandardMaterial({ roughness: lerp(0.9, 0.6, wet), side: THREE.DoubleSide, alphaTest: 0.34, map: rt.texture }); this.mats.push(m);
+    const m = lit({ roughness: lerp(0.9, 0.6, wet), side: THREE.DoubleSide, alphaTest: 0.34, map: rt.texture }); this.mats.push(m);
     m.onBeforeCompile = (s) => { Object.assign(s.uniforms, { uLod: { value: this.q.lod } });
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 tile; uniform float uLod; varying vec2 vT; varying float vY;').replace('#include <begin_vertex>', `vec2 f = normalize(cameraPosition.xz - instanceMatrix[3].xz); vec3 transformed = vec3(f.y * position.x, position.y, -f.x * position.x); vT = (vec2(tile.x, tile.y) + vec2((tile.z > .5 ? 1. - uv.x : uv.x) * .98 + .01, uv.y * .985 + .008)) / vec2(4., 2.); vY = uv.y; if (distance(instanceMatrix[3].xz, cameraPosition.xz) < uLod) transformed *= 0.;`).replace('#include <beginnormal_vertex>', 'vec2 f0 = normalize(cameraPosition.xz - instanceMatrix[3].xz); vec3 objectNormal = normalize(vec3(f0.y * position.x * .9 + f0.x * .55, .55 + uv.y * .5, -f0.x * position.x * .9 + f0.y * .55));');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vT; varying float vY;').replace('#include <map_fragment>', 'vec4 tx = texture2D(map, vT); tx.a *= 1. + max(0., log2(max(length(dFdx(vT)), length(dFdy(vT))) * 1024.)) * .2; diffuseColor *= vec4(tx.rgb * tx.rgb * mix(.55, 1.12, vY), tx.a);').replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(vNormal);'); };
-    m.customProgramCacheKey = () => 'fartree';
+    m.customProgramCacheKey = () => 'fartree' + mode.lite;
     const groups = new Map<number, Item[]>(); for (const l of this.trees.values()) for (const it of l) { const k = (Math.floor(it.x / 260) + 64) * 256 + Math.floor(it.z / 260) + 64, g = groups.get(k); g ? g.push(it) : groups.set(k, [it]); }
     for (const l of groups.values()) { const g = base.clone(), tile = new Float32Array(l.length * 4), mesh = new THREE.InstancedMesh(g, m, l.length); l.forEach((it, k) => { const b = box[it.kind]; tile.set([it.kind % 4, (it.kind / 4) | 0, it.r > 3 ? 1 : 0, 0], k * 4); this.M.identity().scale(V(b.w * it.s, b.h * it.s, b.w * it.s)).setPosition(it.x, it.y, it.z); mesh.setMatrixAt(k, this.M); mesh.setColorAt(k, this.tint(it)); }); g.setAttribute('tile', new THREE.InstancedBufferAttribute(tile, 4)); mesh.computeBoundingSphere(); mesh.receiveShadow = true; this.group.add(mesh); }
   }

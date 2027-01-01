@@ -58,10 +58,10 @@ export class Game {
 
   /** Keeps the game smooth on slower machines: measure, then give up the least visible things first. */
   private watch(dt: number) {
-    if (document.hidden || dt >= 0.1) return; this.frames++; this.slow += dt; if (this.slow < 2) return; this.fps = this.frames / this.slow; this.frames = 0; this.slow = 0; if (this.time < 5 || this.fps > 44 || this.stepDown >= 4 || this.noStep) return; const L = this.world.look, s = this.stepDown++;
+    if (document.hidden || dt >= 0.1) return; this.frames++; this.slow += dt; if (this.slow < 2) return; this.fps = this.frames / this.slow; this.frames = 0; this.slow = 0; if (this.time < 5 || this.fps > 44 || this.stepDown > 4 || this.noStep) return; const L = this.world.look, s = this.stepDown++; if (this.q.lite) { if (s < 3) { this.q.dpr *= 0.84; this.resize(); } return; } if (s === 4) { if (this.fps < 38) this.onTooSlow(); return; }
     if (s === 0) { this.q.dpr = Math.max(1, this.q.dpr * 0.78); this.resize(); } else if (s === 1) { L.o.steps = Math.max(6, L.o.steps >> 1); L.o.blur = this.q.blur = 0; } else if (s === 2) { this.q.dpr = 0.85; this.resize(); L.o.bloom = 0; } else { const sun = this.world.sky.sun; sun.shadow.mapSize.set(1024, 1024); sun.shadow.map?.dispose(); sun.shadow.map = null as never; }
   }
-  noStep = false;
+  noStep = false; onTooSlow: () => void = () => {};
 
   // ---------- the lay-by behind the menu
   private yaw = 0;

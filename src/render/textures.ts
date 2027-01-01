@@ -1,6 +1,7 @@
 // TEXTURES: every surface in the game is computed on the graphics card at start-up, so nothing is downloaded.
 // Each material is a pair: map = colour + height (alpha), nrm = normal xy, roughness, cavity shade.
 import * as THREE from 'three';
+import { lit, mode } from './lite';
 
 const NOISE = /* glsl */ `
   float h1(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -48,10 +49,10 @@ export function blit(r: THREE.WebGLRenderer, mat: THREE.Material, to: THREE.WebG
 
 const cache = new Map<string, Surf>();
 export function surf(r: THREE.WebGLRenderer, name: string, size = 1024): Surf {
-  const key = name; const hit = cache.get(key); if (hit) return hit;
+  const key = name + mode.lite; const hit = cache.get(key); if (hit) return hit;
   const q = RECIPES[name], make = (pass: string) => {
     const t = new THREE.WebGLRenderTarget(size, size, { type: THREE.UnsignedByteType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false });
-    t.texture.wrapS = t.texture.wrapT = THREE.RepeatWrapping; t.texture.anisotropy = Math.min(8, r.capabilities.getMaxAnisotropy());
+    t.texture.wrapS = t.texture.wrapT = THREE.RepeatWrapping; t.texture.anisotropy = Math.min(mode.lite ? 2 : 8, r.capabilities.getMaxAnisotropy());
     const m = new THREE.ShaderMaterial({ vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: `precision highp float; varying vec2 vUv; ${NOISE} ${q.body} void main(){ ${pass} }`, depthTest: false, depthWrite: false });
     blit(r, m, t); m.dispose(); return t.texture;
   };
@@ -72,10 +73,10 @@ export const SURF_GLSL = /* glsl */ `
 /** World-space scanned-looking material for props: walls, stone, roofs. Works on any shape, no UVs needed. */
 const props = new Map<string, THREE.MeshStandardMaterial>();
 /** Same settings give the same material, so still objects can be merged into few draw calls. */
-export function propMaterial(s: Surf, o: Parameters<typeof makeProp>[1] = {}) { const k = s.map.uuid + JSON.stringify(o); let m = props.get(k); if (!m) props.set(k, (m = makeProp(s, o))); return m; }
+export function propMaterial(s: Surf, o: Parameters<typeof makeProp>[1] = {}) { const k = s.map.uuid + mode.lite + JSON.stringify(o); let m = props.get(k); if (!m) props.set(k, (m = makeProp(s, o))); return m; }
 export const forgetProps = () => props.clear();
 function makeProp(s: Surf, o: { metres?: number; tint?: string; rough?: number; metal?: number; bump?: number; local?: boolean; side?: THREE.Side; vertexColors?: boolean } = {}) {
-  const m = new THREE.MeshStandardMaterial({ color: o.tint ?? '#ffffff', roughness: o.rough ?? 1, metalness: o.metal ?? 0, side: o.side ?? THREE.FrontSide, vertexColors: !!o.vertexColors });
+  const m = lit({ color: o.tint ?? '#ffffff', roughness: o.rough ?? 1, metalness: o.metal ?? 0, side: o.side ?? THREE.FrontSide, vertexColors: !!o.vertexColors });
   const k = (1 / (o.metres ?? 2)).toFixed(4), b = (o.bump ?? 1).toFixed(2), loc = !!o.local;
   m.onBeforeCompile = (sh) => {
     sh.uniforms.tM = { value: s.map }; sh.uniforms.tN = { value: s.nrm };
@@ -86,11 +87,11 @@ function makeProp(s: Surf, o: { metres?: number; tint?: string; rough?: number; 
       #endif
       ${loc ? '' : 'wp = modelMatrix * wp; wn = mat3(modelMatrix) * wn;'} vWp = wp.xyz; vWn = normalize(wn); }`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vWp, vWn; uniform sampler2D tM, tN; ${loc ? 'uniform mat3 normalMatrix;' : ''} ${SURF_GLSL} vec3 pW; vec4 pN;
-      vec4 tri(sampler2D t){ vec3 q = vWp * ${k}; return texture2D(t, q.zy) * pW.x + texture2D(t, q.xz) * pW.y + texture2D(t, q.xy) * pW.z; }`)
-      .replace('#include <map_fragment>', `pW = pow(abs(normalize(vWn)), vec3(6.)); pW /= pW.x + pW.y + pW.z; { vec4 c = sq(tri(tM)); diffuseColor.rgb *= c.rgb * mix(.78, 1.16, sN(vWp.xz * .35 + vWp.y * .21)); pN = tri(tN); }`)
+      vec4 tri(sampler2D t){ vec3 q = vWp * ${k}; ${mode.lite ? 'vec3 a = abs(vWn); return texture2D(t, a.y > max(a.x, a.z) ? q.xz : a.x > a.z ? q.zy : q.xy);' : ''} return texture2D(t, q.zy) * pW.x + texture2D(t, q.xz) * pW.y + texture2D(t, q.xy) * pW.z; }`)
+      .replace('#include <map_fragment>', `pW = pow(abs(normalize(vWn)), vec3(6.)); pW /= pW.x + pW.y + pW.z; { vec4 c = sq(tri(tM)); diffuseColor.rgb *= c.rgb * mix(.78, 1.16, sN(vWp.xz * .35 + vWp.y * .21)); pN = ${mode.lite ? 'vec4(.5, .5, 1., .5 + .5 * c.a)' : 'tri(tN)'}; }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * pN.b;')
-      .replace('#include <normal_fragment_maps>', `{ vec3 q = vWp * ${k}; vec2 a = texture2D(tN, q.zy).xy * 2. - 1., b = texture2D(tN, q.xz).xy * 2. - 1., c = texture2D(tN, q.xy).xy * 2. - 1.; vec3 wn = normalize(vWn), off = vec3(0., a.y, a.x) * pW.x + vec3(b.x, 0., b.y) * pW.y + vec3(c.xy, 0.) * pW.z; vec3 r = normalize(wn + off * ${b}); normal = ${loc ? 'normalize(normal + normalMatrix * (r - wn))' : 'normalize((viewMatrix * vec4(r, 0.)).xyz) * (gl_FrontFacing ? 1. : -1.)'}; }`)
+      .replace(mode.lite ? '#none' : '#include <normal_fragment_maps>', `{ vec3 q = vWp * ${k}; vec2 a = texture2D(tN, q.zy).xy * 2. - 1., b = texture2D(tN, q.xz).xy * 2. - 1., c = texture2D(tN, q.xy).xy * 2. - 1.; vec3 wn = normalize(vWn), off = vec3(0., a.y, a.x) * pW.x + vec3(b.x, 0., b.y) * pW.y + vec3(c.xy, 0.) * pW.z; vec3 r = normalize(wn + off * ${b}); normal = ${loc ? 'normalize(normal + normalMatrix * (r - wn))' : 'normalize((viewMatrix * vec4(r, 0.)).xyz) * (gl_FrontFacing ? 1. : -1.)'}; }`)
       .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= mix(.55, 1., pN.a);');
   };
-  m.customProgramCacheKey = () => 'prop' + k + b + loc; return m;
+  m.customProgramCacheKey = () => 'prop' + k + b + loc + mode.lite; return m;
 }

@@ -8,6 +8,7 @@ import { save, store, type Action } from './core/storage';
 import { Game, makeRenderer } from './game';
 import type { CarLook } from './cars/model';
 import type { RaceEvent } from './sim/race';
+import { probe } from './render/probe';
 import { Hud } from './ui/hud';
 import { Menu } from './ui/menu';
 import { Touch } from './ui/touch';
@@ -34,7 +35,7 @@ function closeRace() { sound.stop(); hud?.el.remove(); hud = null; game?.dispose
 
 async function startRace() {
   const s = save.setup, seed = (Math.random() * 1e9) | 0; closeRace(); state = 'loading'; input.clear(); const show = menu.loading(routeById(s.route).name); await pause(30);
-  const g = new Game(renderer, { ...s, seed, quality: save.settings.quality }, myLook()); g.noStep = !save.settings.autoQuality;
+  const g = new Game(renderer, { ...s, seed, quality: save.settings.quality }, myLook()); g.noStep = !save.settings.autoQuality; g.onTooSlow = () => { if (save.settings.quality === 'low') return; save.settings.quality = 'low'; store(); lobbyStale = true; hud?.toast('Graphics set to Low from the next race', '', 4); };
   await g.load(async (p, w) => { show(p, w); await pause(); }); game = g; g.rig.mode = save.settings.camera; g.rig.snap(); hud = new Hud(g.race); document.body.append(hud.el); g.onEvent = (e) => onEvent(e); g.world.onThunder = (d) => sound.thunder(d); menu.hide(); sound.start(g.race); sound.quiet(false); touch.show(true); state = 'race'; last = performance.now(); if (document.hidden) pauseRace();
 }
 function onEvent(e: RaceEvent) {
@@ -65,8 +66,9 @@ addEventListener('resize', () => { lobby?.resize(); if (game) { game.resize(); i
 async function boot() {
   try { renderer = makeRenderer(canvas); } catch { menu.failed('It needs WebGL 2. Try a current version of Chrome, Edge, Firefox or Safari, and check that hardware acceleration is switched on.'); return; }
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); state = 'boot'; menu.failed('The graphics card stopped responding. Reload the page, and choose a lower quality in Settings if it happens again.'); });
-  await Promise.all(['500 20px Teko', '600 20px Teko', '600 20px Hind', '400 20px Hind'].flatMap((f) => [document.fonts.load(f, 'A1'), document.fonts.load(f, 'घाट')]).map((p) => p.catch(() => []))); requestAnimationFrame(loop); await openLobby(true);
+  await Promise.all(['500 20px Teko', '600 20px Teko', '600 20px Hind', '400 20px Hind'].flatMap((f) => [document.fonts.load(f, 'A1'), document.fonts.load(f, 'घाट')]).map((p) => p.catch(() => []))); if (!save.settings.probed) { const p = probe(renderer); save.settings.quality = p.pick; save.settings.probed = true; store(); }
+  requestAnimationFrame(loop); await openLobby(true);
 }
 // small window for automated checks and for the curious
-(window as unknown as Record<string, unknown>).sahyadri = { get state() { return state; }, get game() { return game; }, get lobby() { return lobby; }, get renderer() { return renderer; }, save, startRace, Game, menu };
+(window as unknown as Record<string, unknown>).sahyadri = { get state() { return state; }, get game() { return game; }, get lobby() { return lobby; }, get renderer() { return renderer; }, save, startRace, Game, menu, probe: () => probe(renderer) };
 void boot();

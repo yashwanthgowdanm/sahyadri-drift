@@ -70,12 +70,13 @@ Real climbs are 10 km or more. Here each is compressed to 3 to 4.5 km, and eleva
 
 | | Low | Medium | High |
 |---|---|---|---|
-| Pixel ratio cap | 1 | 1.25 | 1.75 |
+| For | built-in graphics, phones | mid-range cards | gaming cards |
+| Lighting | simple, no passes after the scene | full, wet-road mirrors, haze, bloom | the same, finer |
+| Pixel ratio cap | 0.9 | 1 | 1.75 |
 | Shadow map | 1024 | 2048 | 3072 |
 | Trees, grass | 55 %, 30 % | 85 %, 65 % | 115 %, 100 % |
-| Bloom, speed blur | off | on | on |
 
-"Lower it by itself" drops resolution, then effects, if the frame rate stays below 45.
+On the first visit the game times a small piece of work on the graphics chip and picks a level. After that it is the player's choice. "Lower it by itself" drops resolution, then effects, while the frame rate stays below 45.
 
 ## Before you publish
 

@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import url from '../assets/people.bin?url';
 import { rng } from '../core/math';
+import { lit, mode } from '../render/lite';
 import type { Race } from '../sim/race';
 
 let parts: THREE.BufferGeometry[] | null = null;
@@ -17,8 +18,8 @@ export function placePeople(race: Race, heightAt: (x: number, z: number) => numb
   const crowd = (s: number, side: number, n: number, spread: number, off: number, cheer = 0.4) => { for (let i = 0; i < n * amount; i++) put(s + (R() - 0.5) * spread, side, off + R() * 1.7, cheer); };
   for (const q of [-1, 1]) { crowd(t.startS - 14, q, 14, 46, 2.5); crowd(t.finishS + 4, q, 18, 50, 2.5, 0.65); } for (const l of t.def.landmarks) { const s = l.at * t.length; if (l.kind === 'teastall') { crowd(s, l.side ?? 1, 4, 5, 2.4, 0.1); } if (l.kind === 'viewpoint') crowd(s, l.side ?? 1, 5, 7, 2.6, 0.3); if (l.kind === 'village') crowd(s, l.side ?? 1, 5, 40, 2.6, 0.2); }
   let last = -999; for (let i = 40; i < t.n - 60; i++) if (Math.abs(t.kappa[i]) > 1 / 24 && i * 2 - last > 260) { last = i * 2; crowd(i * 2 + 14, -Math.sign(t.kappa[i]), 6, 16, 2.5, 0.5); }
-  const mat = new THREE.MeshStandardMaterial({ roughness: 0.85 }); mat.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float part; attribute vec3 cA, cB, cC; varying vec3 vP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvP = part < .5 ? cA : part < 1.5 ? cB : part < 2.5 ? cC : vec3(.012); { float h = step(1.25, position.y) * step(1.5, part + 1.6); transformed.y += 0. * h; }'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vP;').replace('#include <color_fragment>', 'diffuseColor.rgb = vP;'); };
+  const mat = lit({ roughness: 0.85 }); mat.customProgramCacheKey = () => 'people' + mode.lite; mat.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float part; attribute vec3 cA, cB, cC; varying vec3 vP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvP = part < .5 ? cA : part < 1.5 ? cB : part < 2.5 ? cC : vec3(.012); { float h = step(1.25, position.y) * step(1.5, part + 1.6); transformed.y += 0. * h; }'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vP;').replace('#include <color_fragment>', 'diffuseColor.rgb = vP;'); };
   parts.forEach((g0, k) => { const n = L[k].length; if (!n) return; const g = g0.clone(), A = [0, 1, 2].map((q) => { const f = new Float32Array(n * 3); C[k].forEach((c, i) => c[q].toArray(f, i * 3)); return new THREE.InstancedBufferAttribute(f, 3); }); g.setAttribute('cA', A[0]); g.setAttribute('cB', A[1]); g.setAttribute('cC', A[2]); const m = new THREE.InstancedMesh(g, mat, n); L[k].forEach((x, i) => m.setMatrixAt(i, x)); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; group.add(m); });
-  if (um.length) { const g = new THREE.ConeGeometry(0.56, 0.24, 8, 1, true).translate(0.1, 2.02, 0.1), m = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ roughness: 0.4, side: THREE.DoubleSide }), um.length); um.forEach((x, i) => { m.setMatrixAt(i, x); m.setColorAt(i, uc[i]); }); m.castShadow = true; m.frustumCulled = false; group.add(m); }
+  if (um.length) { const g = new THREE.ConeGeometry(0.56, 0.24, 8, 1, true).translate(0.1, 2.02, 0.1), m = new THREE.InstancedMesh(g, lit({ roughness: 0.4, side: THREE.DoubleSide }), um.length); um.forEach((x, i) => { m.setMatrixAt(i, x); m.setColorAt(i, uc[i]); }); m.castShadow = true; m.frustumCulled = false; group.add(m); }
   return group;
 }

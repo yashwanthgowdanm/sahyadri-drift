@@ -10,13 +10,13 @@ export const ACTION_NAMES: Record<Action, string> = { up: 'Accelerate', down: 'B
 export interface RouteRecord { time?: number; splits?: number[]; car?: string; drift?: number; place?: number }
 export interface Save {
   setup: { route: string; difficulty: DifficultyId; grid: number; car: string; livery: string; color: number; tune: Tune; assist: boolean; cones: boolean };
-  settings: { quality: QualityId; autoQuality: boolean; master: number; engine: number; effects: number; mute: boolean; camera: number; units: 'km/h' | 'mph' };
+  settings: { quality: QualityId; probed: boolean; autoQuality: boolean; master: number; engine: number; effects: number; mute: boolean; camera: number; units: 'km/h' | 'mph' };
   keys: Record<Action, string[]>; records: Record<string, RouteRecord>; unlocked: string[]; bestDrift: number; wins: number; races: number;
 }
 const KEY = 'sahyadri-drift/v1';
 const fresh = (): Save => ({
   setup: { route: 'tamhini', difficulty: 'club', grid: 8, car: 'ghatrunner', livery: 'works', color: 0, tune: { bias: 0, suspension: 'Sport' }, assist: true, cones: false },
-  settings: { quality: /Mobi|Android|iPhone|iPad/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && innerWidth < 1100) ? 'low' : 'medium', autoQuality: true, master: 0.7, engine: 0.8, effects: 0.9, mute: false, camera: 0, units: 'km/h' },
+  settings: { quality: /Mobi|Android|iPhone|iPad/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && innerWidth < 1100) ? 'low' : 'medium', probed: false, autoQuality: true, master: 0.7, engine: 0.8, effects: 0.9, mute: false, camera: 0, units: 'km/h' },
   keys: structuredClone(DEFAULT_KEYS), records: {}, unlocked: [], bestDrift: 0, wins: 0, races: 0,
 });
 function load(): Save { const f = fresh(); try { const s = JSON.parse(localStorage.getItem(KEY) ?? '{}'); return { ...f, ...s, setup: { ...f.setup, ...s.setup, tune: { ...f.setup.tune, ...s.setup?.tune } }, settings: { ...f.settings, ...s.settings }, keys: { ...f.keys, ...s.keys } }; } catch { return f; } }

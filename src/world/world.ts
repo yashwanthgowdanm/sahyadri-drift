@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { clamp, lerp, rng, smoothstep } from '../core/math';
 import { Look } from '../kit/look.js';
+import { LiteLook, mode } from '../render/lite';
 import { Birds, MistBanks, Puffs, Rain, Skids, Sparks } from '../render/effects';
 import type { Quality } from '../render/quality';
 import { makeSky, type Sky } from '../render/sky';
@@ -19,10 +20,10 @@ export class World {
   constructor(readonly r: THREE.WebGLRenderer, readonly race: Race, readonly cam: THREE.PerspectiveCamera, readonly q: Quality) {}
 
   async build(tick: (p: number, what: string) => Promise<void>) {
-    const { r, race, scene, q } = this, t = race.track, m = t.def.mood;
+    const { r, race, scene, q } = this, t = race.track, m = t.def.mood; mode.lite = q.lite;
     await tick(0.02, 'Painting the sky'); this.sky = makeSky(r, scene, m, t.def.seed, { size: q.shadow, range: q.range }, q.sky);
     await tick(0.08, 'Raising the escarpment'); this.ground = await buildGround(r, race.field, (p) => tick(0.08 + p * 0.5, 'Raising the escarpment')); scene.add(this.ground.group);
-    await tick(0.6, 'Laying tarmac'); scene.add(buildRoad(r, t, race.surface).group);
+    await tick(0.6, 'Laying tarmac'); const road = buildRoad(r, t, race.surface); scene.add(road.group); this.aim = road.aim;
     await tick(0.66, 'Building the villages'); this.side = new Roadside(r, race, this.ground.heightAt); this.side.build(); scene.add(this.side.group);
     await tick(0.76, 'Planting the forest'); this.plants = new Plants(r, race.field, this.ground.heightAt, this.side.blocked, q); this.plants.setSun(this.sky.sun.dir, this.sky.sun.color, m.sunPower); scene.add(this.plants.group);
     await loadPeople(); if (t.def.id !== 'lobby') scene.add(placePeople(race, this.ground.heightAt, q.id === 'low' ? 0.5 : 1));
@@ -31,19 +32,19 @@ export class World {
     if (m.rain > 0) this.rain = new Rain(scene, q.rain);
     const R = rng(t.def.seed + 90), spots: { x: number; y: number; z: number; s: number }[] = []; const dens = smoothstep(0.0025, 0.008, Math.max(...m.fog)); for (let s = 120; s < t.length; s += lerp(95, 30, dens)) { const side = R() < 0.5 ? -1 : 1, p = t.place(s, side * (9 + R() * 46)), y = this.ground.heightAt(p.x, p.z); spots.push({ x: p.x, y: Math.max(y, p.y - 9) + 2.5 + R() * 3, z: p.z, s: 9 + R() * 12 }); } this.mist = new MistBanks(scene, spots, new THREE.Color(m.horizon).lerp(new THREE.Color('#ffffff'), 0.2).multiplyScalar(0.72 * m.light), 0.12 + 0.34 * dens);
     for (const l of t.def.landmarks) if (l.kind === 'gallery') this.galleries.push([l.at * t.length - (l.size ?? 60) / 2, l.at * t.length + (l.size ?? 60) / 2]);
-    this.look = new Look(r, scene, this.cam, { lamp: this.sky.sun, samples: q.samples, steps: q.steps, ao: q.ao, aoSize: 0.8, fog: m.fog[0], fogTop: m.fogTop, fogColor: m.fogTint, exposure: m.exposure * 1.06, contrast: m.cover > 0.75 ? 1.28 : 1.3, saturation: 1.3, bloom: q.bloom, warm: m.warm, vignette: 0.26, grain: q.id === 'low' ? 0.015 : 0.03, flare: m.cover > 0.75 ? 0 : 0.6, shaft: m.cover > 0.75 ? 0.5 : 0.9 });
+    if (q.lite) this.look = new LiteLook(r, scene, this.cam, m) as unknown as Look; else this.look = new Look(r, scene, this.cam, { lamp: this.sky.sun, samples: q.samples, steps: q.steps, taps: q.taps, mirror: q.mirror, ao: q.ao, aoSize: 0.8, fog: m.fog[0], fogTop: m.fogTop, fogColor: m.fogTint, exposure: m.exposure * 1.06, contrast: m.cover > 0.75 ? 1.28 : 1.3, saturation: 1.3, bloom: q.bloom, warm: m.warm, vignette: 0.26, grain: q.id === 'low' ? 0.015 : 0.03, flare: m.cover > 0.75 ? 0 : 0.6, shaft: m.cover > 0.75 ? 0.5 : 0.9 });
     await tick(0.94, 'Warming the tyres');
   }
 
   update(dt: number, time: number, vel: THREE.Vector3) {
-    const t = this.race.track, m = t.def.mood, s = this.race.ps, u = clamp(s / t.length), cam = this.cam.position; this.sky.follow(this.target); this.ground.uniforms.uTime.value = time; this.side.update(time, dt); this.plants.update(cam, time, m.rain ? 1.9 : 1); this.mist.update(time); this.birds.update(time, cam);
+    const t = this.race.track, m = t.def.mood, s = this.race.ps, u = clamp(s / t.length), cam = this.cam.position; this.sky.follow(this.target); this.aim(s); this.ground.uniforms.uTime.value = time; this.side.update(time, dt); this.plants.update(cam, time, m.rain ? 1.9 : 1); this.mist.update(time); this.birds.update(time, cam);
     const f = u < 0.5 ? lerp(m.fog[0], m.fog[1], smoothstep(0, 0.5, u)) : lerp(m.fog[1], m.fog[2], smoothstep(0.5, 0.95, u)); this.look.o.fog = f * 0.8; this.look.o.floor = t.sample(t.y, s) - 6;
     const inG = this.galleries.some(([a, b]) => s > a && s < b) ? 1 : 0; this.inside += (inG - this.inside) * Math.min(1, dt * 3); if (this.rain) this.rain.update(dt, vel, m.rain * (1 - this.inside));
     // lightning on monsoon routes: two quick flashes, thunder later
-    if (m.rain > 0) { this.nextFlash -= dt; if (this.nextFlash < 0) { this.nextFlash = 13 + Math.random() * 20; this.flash = 0.3; this.onThunder(0.9 + Math.random() * 2.5); } this.flash = Math.max(0, this.flash - dt); const k = this.flash > 0.24 || (this.flash > 0.08 && this.flash < 0.15) ? 1 : 0; this.scene.backgroundIntensity = 1 + k * 1.7; this.scene.environmentIntensity = 1 + k * 1.3; }
+    if (m.rain > 0) { this.nextFlash -= dt; if (this.nextFlash < 0) { this.nextFlash = 13 + Math.random() * 20; this.flash = 0.3; this.onThunder(0.9 + Math.random() * 2.5); } this.flash = Math.max(0, this.flash - dt); const k = this.flash > 0.24 || (this.flash > 0.08 && this.flash < 0.15) ? 1 : 0; this.scene.backgroundIntensity = 1 + k * 1.7; this.scene.environmentIntensity = (this.q.lite ? 0.55 : 1) + k * 1.3; }
     for (const q of this.side.spots) { const d = q.pos.distanceTo(cam); if (d > 190) continue; if (q.kind === 'mist' && Math.random() < dt * 16) this.puffs.emit(q.pos.x + (Math.random() - 0.5) * 7 * q.size, q.pos.y, q.pos.z + (Math.random() - 0.5) * 7 * q.size, Math.random() - 0.5, 1.2 + Math.random(), Math.random() - 0.5, 1.2, 5 + 2 * q.size, 2.6, 0.2, this.white); if (q.kind === 'smoke' && Math.random() < dt * 5) this.puffs.emit(q.pos.x, q.pos.y, q.pos.z, 0.2, 0.9, 0.1, 0.25, 1.9, 3.2, 0.16, this.white); }
     this.puffs.update(dt, 0.7, 0.4); this.spray.update(dt); this.sparks.update(dt);
   }
-  target = new THREE.Vector3();
+  target = new THREE.Vector3(); private aim: (s: number) => void = () => {};
   dispose() { this.sky.dispose(); this.look.dispose(); this.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.geometry && !m.geometry.userData.shared) m.geometry.dispose(); if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).dispose(); const L = m.material ? (Array.isArray(m.material) ? m.material : [m.material]) : []; for (const a of L) a.dispose(); }); this.scene.clear(); }
 }
