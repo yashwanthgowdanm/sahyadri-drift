@@ -4,7 +4,7 @@ A 3D drift racing game in the browser: ten ghat roads of the Western Ghats, clim
 
 **Play:** https://yashwanthgowdanm.github.io/sahyadri-drift/
 
-![Four of the ten routes on High](docs/screenshots.jpg)
+![Four scenes on Ultra](docs/screenshots.jpg)
 
 ```bash
 npm install
@@ -103,7 +103,7 @@ Real climbs are 10 km or more. Here each is compressed to 3 to 4.5 km, and eleva
 
 On the first visit the game times a small piece of work on the graphics chip and picks a level. After that it is the player's choice. "Lower it by itself" drops resolution, then effects, while the frame rate stays below 45.
 
-Measured on an AMD Radeon 610M (one of the weakest built-in chips), at 1920 x 1080 with 10 cars: Low averages about 62 FPS, 50 at the busy start. Medium gives 14 FPS at 720p there, so it needs a real graphics card. High has not been measured on one yet.
+Measured on an AMD Radeon 610M (one of the weakest built-in chips), full-screen 1920 x 1080 with 10 cars: Low runs at 44 to 60 FPS on four routes, about 54 on average, slowest at the start line. Medium gives about 12 FPS at 720p there, so it needs a real graphics card. Medium, High, Ultra and the path tracer have not been timed on one yet.
 
 ## Before you publish
 
