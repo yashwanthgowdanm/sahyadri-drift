@@ -20,6 +20,10 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      # the next version, for testing, under /next/
+      - uses: actions/checkout@v4
+        with: { ref: upgrade, path: next }
+      - run: cd next && npm ci && npm test && npx vite build && mkdir -p ../dist/next && cp -r dist/. ../dist/next/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with: { path: dist }
