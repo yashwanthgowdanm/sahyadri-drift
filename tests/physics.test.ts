@@ -25,7 +25,7 @@ describe('air and rubber', () => {
   it('sliding heats the rear tyres, rain cools them', () => { const go = (wet: number) => { const v = new Vehicle(carById('ghatrunner')); v.reset(0, 0, 0, 20); for (let i = 0; i < 960; i++) v.step(dt, C({ steer: 1, throttle: 1, handbrake: i < 50 ? 1 : 0 }), { grip: 1, grade: 0, cross: 0, rough: 0, wet }); return v.tyre[1]; }; const dry = go(0); expect(dry).toBeGreaterThan(85); expect(dry).toBeLessThan(185); expect(go(1)).toBeLessThan(dry - 15); });
 });
 describe('crests', () => {
-  for (const r of ROUTES.filter((q) => q.crests)) it(`${r.name} has its jumps`, () => { const t = new Track(r); expect(t.crests.length).toBeGreaterThan(0); for (const s of t.crests) expect(t.height(s, 0) - (t.height(s - 17, 0) + t.height(s + 17, 0)) / 2).toBeGreaterThan(0.8); });
+  for (const r of ROUTES.filter((q) => q.crests)) it(`${r.name} has its jumps`, () => { const t = new Track(r); expect(t.crests.length).toBeGreaterThan(0); for (const s of t.crests) expect(t.height(s, 0) - (t.height(s - 17, 0) + t.height(s + 17, 0)) / 2).toBeGreaterThan(0.55); });
   it('a fast car flies, a slow one does not', () => { const fly = (v0: number) => { const R = new Race({ route: 'charmadi', difficulty: 'rookie' as never, grid: 1, car: 'deccan', tune: { bias: 0, suspension: 'Sport' }, assist: true, cones: false, seed: 1 }), t = R.track, s = t.crests[0] - 45, w = t.place(s, 0); R.clock = 0; R.phase = 'race'; R.player.reset(w.x, w.z, w.heading, v0); R.seat(s, 0); R.ps = s; R.pd = 0; while (R.ps < t.crests[0] + 45 && R.time < 9) { R.step(C({ throttle: R.player.vx < v0 ? 0.6 : 0, steer: R.autopilot().steer })); } return R.bestAir; }; expect(fly(33)).toBeGreaterThan(0.15); expect(fly(12)).toBe(0); });
 });
 describe('props and damage', () => {

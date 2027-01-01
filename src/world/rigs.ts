@@ -9,6 +9,8 @@ type Rigs = Record<string, PakPart>; let pak: Pak<Rigs> | null = null;
 export async function loadRigs() { pak ??= await loadPak<Rigs>('rigs/rigs.pak'); }
 export type Bones = Record<string, THREE.Bone>;
 const geos = new Map<string, THREE.BufferGeometry>();
+/** A new shape over the same points. (clone() would mix up points that lie interleaved in one file.) */
+const share = (a: THREE.BufferGeometry) => { const g = new THREE.BufferGeometry(); for (const k in a.attributes) g.setAttribute(k, a.attributes[k]); g.setIndex(a.index); return g; };
 const geoOf = (id: string) => { let g = geos.get(id); if (!g) { geos.set(id, (g = pakGeo(pak!, pak!.head[id]))); g.userData.shared = true; } return g; };
 export function skeleton(id: string) {
   const J = pak!.head[id].joints!, list = J.map((j) => { const b = new THREE.Bone(); b.name = j.n; return b; }), bones: Bones = {}, root = new THREE.Group();
@@ -84,7 +86,7 @@ export interface Actor { m: THREE.Matrix4; clip: number; phase: number; speed: n
 export class Crowd {
   readonly mesh: THREE.InstancedMesh; readonly time = { value: 0 }; readonly state: THREE.InstancedBufferAttribute;
   constructor(id: string, kind: string, actors: Actor[], dark = '#0d0d0f', extra = '') {
-    const T = (this.table = table(id, kind)), g = geoOf(id).clone(), n = actors.length, st = new Float32Array(n * 3); actors.forEach((a, i) => st.set([a.clip, a.phase, a.speed], i * 3)); this.state = new THREE.InstancedBufferAttribute(st, 3); g.setAttribute('act', this.state);
+    const T = (this.table = table(id, kind)), g = share(geoOf(id)), n = actors.length, st = new Float32Array(n * 3); actors.forEach((a, i) => st.set([a.clip, a.phase, a.speed], i * 3)); this.state = new THREE.InstancedBufferAttribute(st, 3); g.setAttribute('act', this.state);
     for (let q = 0; q < 3; q++) { const f = new Float32Array(n * 3); actors.forEach((a, i) => (a.cols[q] ?? a.cols[0]).toArray(f, i * 3)); g.setAttribute('c' + 'ABC'[q], new THREE.InstancedBufferAttribute(f, 3)); }
     const skin = `attribute float part; attribute vec3 act, cA, cB, cC; attribute vec4 skinIndex, skinWeight; uniform sampler2D tB; uniform float uTi; varying vec3 vP; varying float vPt;
       mat4 boneAt(float b, int row){ int x = int(b + .5) * 3; vec4 a = texelFetch(tB, ivec2(x, row), 0), c = texelFetch(tB, ivec2(x + 1, row), 0), d = texelFetch(tB, ivec2(x + 2, row), 0); return transpose(mat4(a, c, d, vec4(0., 0., 0., 1.))); }

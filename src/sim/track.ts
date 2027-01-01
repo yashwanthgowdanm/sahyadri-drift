@@ -85,7 +85,7 @@ export class Track {
     // crests: short humps on the quicker straights, sharp enough to fly over
     const clear = (c: number, w: number) => { for (let j = -w; j <= w; j++) if (Math.abs(k[clamp(c + j, 0, n - 1)]) > 0.004) return false; const at = (c * DS) / this.length; return at > 0.07 && at < 0.93 && !(def.bridges ?? []).some(([b, len]) => Math.abs(at - b) * this.length < len / 2 + 50); };
     const spots: { i: number; w: number }[] = []; for (let i = 30; i < n - 60; i++) if (clear(i, 15)) { let w = 15; while (w < 60 && clear(i, w + 1)) w++; spots.push({ i, w }); } spots.sort((a, b) => b.w - a.w);
-    for (const q of spots) { if (this.crests.length >= (def.crests ?? 0)) break; if (this.crests.some((c) => Math.abs(c - q.i * DS) < this.length * 0.12)) continue; const hgt = 1.15, len = 34; this.crests.push(q.i * DS); for (let j = -9; j <= 9; j++) { const u = (j * DS) / len; if (Math.abs(u) < 0.5) this.y[q.i + j] += hgt * 0.5 * (1 + Math.cos(u * 2 * Math.PI)); } }
+    for (const q of spots) { if (this.crests.length >= (def.crests ?? 0)) break; if (this.crests.some((c) => Math.abs(c - q.i * DS) < this.length * 0.12)) continue; const hgt = 0.86, len = 34; this.crests.push(q.i * DS); for (let j = -9; j <= 9; j++) { const u = (j * DS) / len; if (Math.abs(u) < 0.5) this.y[q.i + j] += hgt * 0.5 * (1 + Math.cos(u * 2 * Math.PI)); } }
     for (let i = 0; i < n; i++) this.grade[i] = (this.y[Math.min(n - 1, i + 1)] - this.y[Math.max(0, i - 1)]) / ((Math.min(n - 1, i + 1) - Math.max(0, i - 1)) * DS);
     // 4. width: wider in tight bends and in named drift zones
     for (let i = 0; i < n; i++) {

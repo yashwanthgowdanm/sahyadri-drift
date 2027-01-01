@@ -104,7 +104,7 @@ export class Vehicle {
       Nf *= lerp(1, part(ch.front, clamp(p.frontBias - shiftG / this.sus.weight, 0.2, 0.8) / p.frontBias), 0.8) * (ch.front > 0.02 ? 1 : 0); Nr *= lerp(1, part(ch.rear, clamp(1 - p.frontBias + shiftG / this.sus.weight, 0.2, 0.8) / (1 - p.frontBias)), 0.8) * (ch.rear > 0.02 ? 1 : 0); held = clamp((ch.front + ch.rear) * 0.9);
     }
     Nf = Math.max(Nf, 1); Nr = Math.max(Nr, 1);
-    const warmth = (t: number) => 1 - 0.05 * (1 - smoothstep(30, 62, t)) - 0.07 * smoothstep(125, 180, t);   // cold rubber slips, boiling rubber smears
+    const warmth = (t: number) => 1 - 0.03 * (1 - smoothstep(30, 58, t)) - 0.07 * smoothstep(125, 180, t);   // cold rubber slips, boiling rubber smears
 
     // --- slip angles
     const vlong = Math.max(2.2, Math.abs(this.vx));
@@ -112,7 +112,8 @@ export class Vehicle {
     this.slipR = Math.atan2(this.vy - lr * this.yaw, vlong);
 
     // --- forces along the car, limited by grip; what is used along is missing across (friction circle)
-    const capF = mu * warmth(this.tyre[0]) * Nf * 1.02, capR = mu * warmth(this.tyre[1]) * Nr * lerp(1.1, 0.93, (bias + 1) / 2);
+    const soft = g.h ? 1.045 : 1;   // what the moving springs cost on average, given back
+    const capF = soft * mu * warmth(this.tyre[0]) * Nf * 1.02, capR = soft * mu * warmth(this.tyre[1]) * Nr * lerp(1.1, 0.93, (bias + 1) / 2);
     const engineBrake = c.throttle < 0.05 && this.vx > 2 ? m * 0.55 : 0;
     const fxF = clamp(drive * (1 - p.drive) - brake * 0.62 * dir, -capF * 0.92, capF * 0.92);
     let wantR = drive * p.drive - brake * 0.38 * dir - engineBrake;

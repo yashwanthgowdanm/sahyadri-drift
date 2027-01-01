@@ -41,32 +41,48 @@ All keys can be changed under Settings.
 
 ## Cars
 
-Twelve invented cars in two classes. **Street**: hot hatch, drift coupe, rally sedan, hillclimb prototype, sixties saloon, grand tourer. **Exotics**: nineties V12, sixties endurance racer, fifties open racer, hypercar, electric hypercar, off-road brute. Rivals drive the same class as you, and each class keeps its own best times.
+Twelve invented cars in two classes, each modelled with a cabin, glass, working suspension and a driver whose hands follow the wheel. **Street**: hot hatch, drift coupe, rally sedan, hillclimb prototype, sixties saloon, grand tourer. **Exotics**: nineties V12, sixties endurance racer, fifties open racer, hypercar, electric hypercar, off-road brute. Rivals drive the same class as you, and each class keeps its own best times.
 
 **How to drift.** Turn in, tap the handbrake, then hold the throttle and keep steering into the bend. Let go of the steering to come out. Link the next slide within 1.5 seconds to keep the chain. A clean chain fills the boost. Touching a wall halves the chain, a hard hit costs three quarters, and the multiplier resets.
+
+## What the car feels
+
+Four springs, one under each wheel, stand on the real height of the road. The car leans, dives, goes light over a crest and leaves the ground if you take it fast enough (Malshej, Bhor, Charmadi, Shiradi and Gaganbawda have jumps). Tyres warm up, grip best between about 60 and 120 °C and go greasy beyond that. Air drag depends on the car's shape; tucking in behind a rival cuts it by up to 42 %. Wings press harder with speed, until you lose one.
+
+Knocks leave dents, scrapes, loose panels and dead headlamps. Cones, posts, crates, drums, trestles and signs give way and tumble.
+
+## Photo mode
+
+Pause, then **Photo mode**: walk round the scene, choose lens, aperture, brightness and look, and save the picture. **Trace the light** replaces the live picture with a path-traced one that gets cleaner by the second. That part wants a real graphics card.
 
 ## How it is built
 
 ```
 src/
-  data/      routes.ts (the 10 ghats), cars.ts, race.ts (difficulty, rivals)
-  sim/       track.ts    path notation -> sampled road, racing line
-             surface.ts  water, rumble bars, gravel: what the tyres feel and the renderer draws
-             vehicle.ts  two-axle tyre model, load transfer, gears, turbo, assists
-             ai.ts       speed planning, lanes, overtaking, mistakes
-             drift.ts    chains, multiplier, boost
-             race.ts     rules, contacts, sectors, results (120 steps per second)
-  world/     heightfield.ts (the mountain as one function), ground.ts, road.ts,
-             plants.ts, roadside.ts (barriers, signs, landmarks), people.ts, world.ts
-  cars/      model.ts (bodies, liveries, wheels, suspension movement)
-  render/    sky.ts, textures.ts, effects.ts, camera.ts, quality.ts
-  audio/     audio.ts (everything synthesised)
-  ui/        menu.ts, hud.ts, touch.ts, style.css
+  data/      routes.ts (the 10 ghats, three of them by night), cars.ts, race.ts
+  sim/       track.ts, surface.ts, vehicle.ts (tyres, heat, drag, gears), chassis.ts (four springs),
+             props.ts (things that give way), damage.ts, ai.ts, drift.ts, race.ts
+  world/     heightfield.ts, ground.ts, road.ts, water.ts (waves, mirror, foam), plants.ts, rocks.ts,
+             roadside.ts, kit.ts (Blender buildings), lines.ts (catenary cables, cloth flags),
+             rigs.ts (skeletons), life.ts (people, langurs, cattle, mynahs), world.ts
+  cars/      model.ts (bodies, liveries, glass, suspension, dents)
+  render/    sky.ts, textures.ts, soft.ts (shadows), night.ts (lamps, beams), probe3d.ts (live reflections),
+             drift.ts (leaves, fireflies), effects.ts, camera.ts, quality.ts
+  photo/     photo.ts, tracer.ts (path tracing, loaded only when used)
+  audio/, ui/, core/
   kit/       parts of the "Make it realistic" kit
-tools/       build-cars.mjs, build-people.mjs: sculpt shapes into src/assets/*.bin
+tools/
+  blender/   textures.py (surfaces), skies.py (HDR skies), cars.py (12 cars), kit.py (shape grammar for
+             houses and temples, rocks, props), flora.py (leaves, trees), pack.py
+  build-rigs.mjs  jointed people and animals
+public/      what those scripts made
 ```
 
 `sim/`, `data/` and `world/heightfield.ts` never import three.js, which is why whole races can run in the tests.
+
+### Rebuilding the models
+
+Needs Python 3.13 with `pip install bpy manifold3d scipy scikit-image shapely pillow OpenEXR fast-simplification`. Then `npm run models` (about ten minutes), `npm run pictures` (about forty) and `npm run rigs`. Everything is generated: no scans, no downloaded assets.
 
 ### Adding or changing a route
 
@@ -76,13 +92,14 @@ Real climbs are 10 km or more. Here each is compressed to 3 to 4.5 km, and eleva
 
 ## Graphics quality
 
-| | Low | Medium | High |
-|---|---|---|---|
-| For | built-in graphics, phones | mid-range cards | gaming cards |
-| Lighting | simple, no passes after the scene | full, wet-road mirrors, haze, bloom | the same, finer |
-| Pixel ratio cap | 0.9 | 1 | 1.75 |
-| Shadow map | 1024 | 2048 | 3072 |
-| Trees, grass | 55 %, 30 % | 85 %, 65 % | 115 %, 100 % |
+| | Low | Medium | High | Ultra |
+|---|---|---|---|---|
+| For | built-in graphics, phones | mid-range cards | gaming cards | fast gaming cards |
+| Light | simple, no passes after the scene | shade, haze, wet-road mirrors, bloom, grade | + shadows that soften with distance, lamp shadows | + 4096 shadows, finer haze |
+| Surfaces | computed on the chip | baked colour, normals, gloss, shade | same | + parallax relief |
+| Reflections | sky | sky, puddles | + mirror lake | + live reflections in the paint |
+| Night beams | yours | 2 cars | 3 cars | 4 cars |
+| First download | about 4 MB | about 17 MB | about 17 MB | about 17 MB |
 
 On the first visit the game times a small piece of work on the graphics chip and picks a level. After that it is the player's choice. "Lower it by itself" drops resolution, then effects, while the frame rate stays below 45.
 
@@ -91,7 +108,7 @@ Measured on an AMD Radeon 610M (one of the weakest built-in chips), at 1920 x 10
 ## Before you publish
 
 - [ ] `npm test` passes
-- [ ] `npm run build` ends without errors; `dist/` is about 6 MB
+- [ ] `npm run build` ends without errors; `dist/` is about 26 MB
 - [ ] `npm run preview`: title, lobby, race, pause, results all open, browser console is clean
 - [ ] Network tab shows requests to your own site only
 - [ ] 60 FPS at your quality level (Chrome: Ctrl/Cmd+Shift+P → "Show frames per second")

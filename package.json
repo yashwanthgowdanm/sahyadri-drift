@@ -10,8 +10,9 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "cars": "node tools/build-cars.mjs",
-    "people": "node tools/build-people.mjs"
+    "rigs": "node tools/build-rigs.mjs",
+    "models": "python3 tools/blender/cars.py && python3 tools/blender/pack.py && python3 tools/blender/kit.py && python3 tools/blender/flora.py",
+    "pictures": "python3 tools/blender/textures.py && python3 tools/blender/skies.py"
   },
   "dependencies": {
     "@fontsource/hind": "^6.0.0",

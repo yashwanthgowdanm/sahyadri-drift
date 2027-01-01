@@ -8,7 +8,7 @@ export default defineConfig({
     target: 'es2022',
     chunkSizeWarningLimit: 900,
     rollupOptions: {
-      output: { manualChunks: (id: string) => (id.includes('node_modules/three') ? 'three' : undefined) },
+      output: { manualChunks: (id: string) => (id.includes('node_modules/three/') ? 'three' : undefined) },
     },
   },
 });
