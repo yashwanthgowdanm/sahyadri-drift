@@ -32,5 +32,7 @@ export class Life {
     for (const o of this.all) { if (o.fly > 0) { o.fly += dt; const f = o.fly, a = o.yaw + o.side * f * 0.4, r = o.kind === 'bird' ? 7.5 * f + f * f : 4 * Math.min(f, 2.2), up = o.kind === 'bird' ? 2.2 * f + 0.6 * f * f : 0; M.makeRotationY(a).scale(this.V.setScalar(o.kind === 'bird' ? 1.5 : f > 2.2 ? 0 : 0.95)).setPosition(o.p.x + Math.sin(a) * r, o.p.y + up, o.p.z + Math.cos(a) * r); if (f > 9) { M.makeScale(0, 0, 0); o.fly = -1; } o.c.mesh.setMatrixAt(o.i, M); o.c.mesh.instanceMatrix.needsUpdate = true; continue; }
       if (!look || o.fly < 0) continue; const d = (o.p.x - x) ** 2 + (o.p.z - z) ** 2; if (o.kind === 'person') o.c.set(o.i, d < 4200 && v > 4 ? o.happy : o.calm, d < 4200 ? o.speed : 0.18); else if (d < (o.kind === 'bird' ? 700 : 420) && v > 5) { if (o.kind === 'monkey') { const a = Math.atan2(o.p.x - x, o.p.z - z); o.yaw = a; } o.fly = 0.001; o.c.set(o.i, o.happy, o.speed); } }
   }
+  /** The closest figures as they stand now. */
+  nearest(p: THREE.Vector3, r: number, n: number) { const L: { d: number; c: Crowd; i: number }[] = []; const m = new THREE.Matrix4(); for (const c of this.crowds) for (let i = 0; i < c.mesh.count; i++) { c.mesh.getMatrixAt(i, m); const d = Math.hypot(m.elements[12] - p.x, m.elements[14] - p.z); if (d < r && Math.abs(m.elements[0]) + Math.abs(m.elements[2]) > 0.1) L.push({ d, c, i }); } return L.sort((a, b) => a.d - b.d).slice(0, n).map((q) => q.c.freeze(q.i)); }
   private M = new THREE.Matrix4(); private V = new THREE.Vector3();
 }

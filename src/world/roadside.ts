@@ -44,8 +44,9 @@ export class Roadside {
 
   /** Everything that never moves is joined by material and by 220 m square: hundreds of objects become a few dozen draw calls. */
   private merge() {
+    const CELL = mode.lite ? 520 : 220;
     this.group.updateMatrixWorld(true); const bins = new Map<string, { m: THREE.Material; g: THREE.BufferGeometry[]; cast: boolean }>(), gone: THREE.Mesh[] = [], moving = (o: THREE.Object3D | null): boolean => !!o && (!!o.userData.moves || moving(o.parent));
-    this.group.traverse((o) => { const q = o as THREE.Mesh; if (!q.isMesh || (q as unknown as THREE.InstancedMesh).isInstancedMesh || Array.isArray(q.material) || (q.material as THREE.Material).transparent || moving(q)) return; const e = q.matrixWorld.elements, k = (q.material as THREE.Material).uuid + Math.floor(e[12] / 220) + '_' + Math.floor(e[14] / 220) + q.castShadow, g = plain(q.geometry).clone().applyMatrix4(q.matrixWorld); let b = bins.get(k); if (!b) bins.set(k, (b = { m: q.material as THREE.Material, g: [], cast: q.castShadow })); b.g.push(g); gone.push(q); });
+    this.group.traverse((o) => { const q = o as THREE.Mesh; if (!q.isMesh || (q as unknown as THREE.InstancedMesh).isInstancedMesh || Array.isArray(q.material) || (q.material as THREE.Material).transparent || moving(q)) return; const e = q.matrixWorld.elements, k = (q.material as THREE.Material).uuid + Math.floor(e[12] / CELL) + '_' + Math.floor(e[14] / CELL) + q.castShadow, g = plain(q.geometry).clone().applyMatrix4(q.matrixWorld); let b = bins.get(k); if (!b) bins.set(k, (b = { m: q.material as THREE.Material, g: [], cast: q.castShadow })); b.g.push(g); gone.push(q); });
     for (const q of gone) q.removeFromParent(); for (const b of bins.values()) { const o = new THREE.Mesh(mergeGeometries(b.g)!, b.m); o.castShadow = b.cast; o.receiveShadow = true; o.matrixAutoUpdate = false; this.group.add(o); }
     const clean = (o: THREE.Object3D) => { for (const c of [...o.children]) { clean(c); if (!c.children.length && (c as THREE.Group).isGroup && !c.userData.moves) c.removeFromParent(); } }; clean(this.group);
   }

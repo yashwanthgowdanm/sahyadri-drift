@@ -114,5 +114,5 @@ function makeProp(s: Surf, o: { metres?: number; tint?: string; rough?: number; 
       .replace(mode.lite ? '#none' : '#include <normal_fragment_maps>', `{ vec3 q = vWp * ${k}; vec2 a = texture2D(tN, q.zy).xy * 2. - 1., b = texture2D(tN, q.xz).xy * 2. - 1., c = texture2D(tN, q.xy).xy * 2. - 1.; vec3 wn = normalize(vWn), off = vec3(0., a.y, a.x) * pW.x + vec3(b.x, 0., b.y) * pW.y + vec3(c.xy, 0.) * pW.z; vec3 r = normalize(wn + off * ${b}); normal = ${loc ? 'normalize(normal + normalMatrix * (r - wn))' : 'normalize((viewMatrix * vec4(r, 0.)).xyz) * (gl_FrontFacing ? 1. : -1.)'}; }`)
       .replace('#include <aomap_fragment>', '{ float a = 1. - clamp(vOcc, 0., 1.); reflectedLight.indirectDiffuse *= mix(.5, 1., pN.a) * (a * a * .6 + a * .4); reflectedLight.directDiffuse *= .6 + .4 * smoothstep(0., .35, a);\n#if defined(STANDARD)\n reflectedLight.indirectSpecular *= a * mix(.4, 1., pN.a);\n#endif\n }');
   };
-  m.customProgramCacheKey = () => 'prop' + k + b + loc + mode.lite + pom; return m;
+  m.userData.tri = { s, metres: o.metres ?? 2 }; m.customProgramCacheKey = () => 'prop' + k + b + loc + mode.lite + pom; return m;
 }

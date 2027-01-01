@@ -84,7 +84,7 @@ export interface Actor { m: THREE.Matrix4; clip: number; phase: number; speed: n
 export class Crowd {
   readonly mesh: THREE.InstancedMesh; readonly time = { value: 0 }; readonly state: THREE.InstancedBufferAttribute;
   constructor(id: string, kind: string, actors: Actor[], dark = '#0d0d0f', extra = '') {
-    const T = table(id, kind), g = geoOf(id).clone(), n = actors.length, st = new Float32Array(n * 3); actors.forEach((a, i) => st.set([a.clip, a.phase, a.speed], i * 3)); this.state = new THREE.InstancedBufferAttribute(st, 3); g.setAttribute('act', this.state);
+    const T = (this.table = table(id, kind)), g = geoOf(id).clone(), n = actors.length, st = new Float32Array(n * 3); actors.forEach((a, i) => st.set([a.clip, a.phase, a.speed], i * 3)); this.state = new THREE.InstancedBufferAttribute(st, 3); g.setAttribute('act', this.state);
     for (let q = 0; q < 3; q++) { const f = new Float32Array(n * 3); actors.forEach((a, i) => (a.cols[q] ?? a.cols[0]).toArray(f, i * 3)); g.setAttribute('c' + 'ABC'[q], new THREE.InstancedBufferAttribute(f, 3)); }
     const skin = `attribute float part; attribute vec3 act, cA, cB, cC; attribute vec4 skinIndex, skinWeight; uniform sampler2D tB; uniform float uTi; varying vec3 vP; varying float vPt;
       mat4 boneAt(float b, int row){ int x = int(b + .5) * 3; vec4 a = texelFetch(tB, ivec2(x, row), 0), c = texelFetch(tB, ivec2(x + 1, row), 0), d = texelFetch(tB, ivec2(x + 2, row), 0); return transpose(mat4(a, c, d, vec4(0., 0., 0., 1.))); }
@@ -95,5 +95,12 @@ export class Crowd {
     const dm = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }); dm.defines = { DEPTH_ONLY: 1 }; dm.customProgramCacheKey = () => 'crowdD' + mode.lite; dm.onBeforeCompile = inject;
     this.mesh = new THREE.InstancedMesh(g, m, n); this.mesh.customDepthMaterial = dm; actors.forEach((a, i) => this.mesh.setMatrixAt(i, a.m)); this.mesh.castShadow = this.mesh.receiveShadow = true; this.mesh.frustumCulled = false;
   }
+  /** One figure as it stands now, as an ordinary shape with painted points: for the path tracer. */
+  freeze(i: number): { g: THREE.BufferGeometry; m: THREE.Matrix4 } {
+    const g0 = this.mesh.geometry, P = g0.attributes.position, N = g0.attributes.normal, K = g0.attributes.skinIndex, W = g0.attributes.skinWeight, part = g0.attributes.part, T = this.table, D = T.tex.image.data as unknown as Float32Array, a = this.state.array as Float32Array, row = a[i * 3] * FR + (Math.floor(((this.time.value * a[i * 3 + 2] + a[i * 3 + 1]) % 1) * FR) % FR), w = T.bones * 12, n = P.count, p = new Float32Array(n * 3), q = new Float32Array(n * 3), c = new Float32Array(n * 3);
+    for (let v = 0; v < n; v++) { const x = P.getX(v), y = P.getY(v), z = P.getZ(v), nx = N.getX(v), ny = N.getY(v), nz = N.getZ(v), pt = part.getX(v), hide = pt > 5.5 && a[i * 3] !== 4; for (let k = 0; k < 4; k++) { const we = W.getComponent(v, k); if (!we) continue; const o = row * w + K.getComponent(v, k) * 12; for (let r = 0; r < 3; r++) { p[v * 3 + r] += we * (D[o + r * 4] * x + D[o + r * 4 + 1] * y + D[o + r * 4 + 2] * z + D[o + r * 4 + 3]); q[v * 3 + r] += we * (D[o + r * 4] * nx + D[o + r * 4 + 1] * ny + D[o + r * 4 + 2] * nz); } } if (hide) p.fill(0, v * 3, v * 3 + 3); const C = pt < 2.5 ? g0.attributes['c' + 'ABC'[Math.round(pt)]] : null; c.set(C ? [C.getX(i), C.getY(i), C.getZ(i)] : [0.012, 0.012, 0.012], v * 3); }
+    const g = new THREE.BufferGeometry(), m = new THREE.Matrix4(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.BufferAttribute(q, 3)); g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.setIndex(g0.index); this.mesh.getMatrixAt(i, m); return { g, m };
+  }
+  private table: ReturnType<typeof table>;
   set(i: number, clip: number, speed: number) { const a = this.state.array as Float32Array; if (a[i * 3] === clip) return; a[i * 3] = clip; a[i * 3 + 2] = speed; this.state.needsUpdate = true; }
 }

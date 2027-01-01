@@ -9,12 +9,13 @@ import { Game, makeRenderer } from './game';
 import type { CarLook } from './cars/model';
 import type { RaceEvent } from './sim/race';
 import { probe } from './render/probe';
+import { Photo } from './photo/photo';
 import { Hud } from './ui/hud';
 import { Menu } from './ui/menu';
 import { Touch } from './ui/touch';
 import { h } from './ui/dom';
 
-type State = 'boot' | 'menu' | 'loading' | 'race' | 'paused' | 'done';
+type State = 'boot' | 'menu' | 'loading' | 'race' | 'paused' | 'photo' | 'done';
 const canvas = h('canvas.stage'), input = new Input(), sound = new Sound(); document.body.append(canvas);
 let state: State = 'boot', game: Game | null = null, lobby: Game | null = null, hud: Hud | null = null, last = 0, doneT = 0, renderer: ReturnType<typeof makeRenderer>;
 const pause = (ms = 0) => new Promise<void>((r) => setTimeout(r, ms));
@@ -22,7 +23,7 @@ const myLook = (): CarLook => { const s = save.setup, l = LIVERIES.find((x) => x
 
 const menu = new Menu({
   start: () => void startRace(), carChanged: () => void lobby?.swapCar(save.setup.car, myLook()), settingsChanged: () => sound.volumes(), qualityChanged: () => { lobbyStale = true; },
-  resume: () => resume(), restart: () => void startRace(), quit: () => void toLobby(), sound: (k) => sound.ui(k), unlock: () => sound.unlock(), fullscreen: () => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {})),
+  resume: () => resume(), photo: () => openPhoto(), restart: () => void startRace(), quit: () => void toLobby(), sound: (k) => sound.ui(k), unlock: () => sound.unlock(), fullscreen: () => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {})),
 }, input);
 document.body.append(menu.root); const touch = new Touch(input, (a) => action(a)); document.body.append(touch.el); let lobbyStale = false;
 
@@ -49,7 +50,10 @@ function finish() {
 let result: (() => void) | null = null;
 function pauseRace() { if (state !== 'race') return; state = 'paused'; sound.quiet(true); touch.show(false); menu.pause(game!.race); }
 function resume() { if (state !== 'paused') return; menu.hide(); input.clear(); sound.quiet(false); touch.show(true); state = 'race'; last = performance.now(); canvas.focus(); }
+let photo: Photo | null = null;
+function openPhoto() { if (state !== 'paused' || !game) return; menu.hide(); if (hud) hud.el.style.display = 'none'; state = 'photo'; photo = new Photo(game, canvas, () => { photo = null; if (hud) hud.el.style.display = ''; state = 'paused'; game?.still(); menu.pause(game!.race); }); document.body.append(photo.el); }
 function action(a: Action) {
+  if (state === 'photo') { if (a === 'pause') photo?.leave(); return; }
   if (a === 'mute') { save.settings.mute = !save.settings.mute; store(); sound.volumes(); hud?.toast(save.settings.mute ? 'Sound off' : 'Sound on'); } if (a === 'pause') { if (state === 'race') pauseRace(); else if (state === 'paused') resume(); } if (state !== 'race' || !game) return;
   if (a === 'camera') { game.rig.next(); save.settings.camera = game.rig.mode; store(); hud?.toast(`${['Chase', 'Bonnet', 'Drift'][game.rig.mode]} camera`); } if (a === 'reset') game.race.reset();
 }
@@ -58,10 +62,11 @@ input.onAction = action;
 function loop(now: number) {
   requestAnimationFrame(loop); const dt = Math.min(0.1, (now - last) / 1000 || 0.016); last = now; input.enabled = state === 'race';
   if (state === 'menu' && lobby) lobby.showroom(dt, drag); if (!game) return;
+  if (state === 'photo') { photo?.update(); return; }
   if (state === 'race' || state === 'done') { game.frame(dt, input.read(dt, game.race.player.speed)); hud?.update(dt); sound.update(dt, game.race, game.cam.position, game.rig.mode === 1); if (state === 'done' && doneT > 0 && (doneT -= dt) <= 0) { result?.(); result = null; } }
 }
 const drag = { yaw: 0, held: false }; { let x = 0; addEventListener('pointerdown', (e) => { if (state === 'menu' && !(e.target as HTMLElement).closest('.routes, .detail, .config, .carbar, header, .go')) { drag.held = true; x = e.clientX; } }); addEventListener('pointermove', (e) => { if (drag.held) { drag.yaw += (e.clientX - x) * 0.006; x = e.clientX; } }); addEventListener('pointerup', () => (drag.held = false)); }
-addEventListener('resize', () => { lobby?.resize(); if (game) { game.resize(); if (state === 'paused') game.still(); } }); document.addEventListener('visibilitychange', () => { if (document.hidden) pauseRace(); }); addEventListener('contextmenu', (e) => e.preventDefault());
+addEventListener('resize', () => { lobby?.resize(); if (game) { game.resize(); if (state === 'paused') game.still(); if (state === 'photo') photo?.update(); } }); document.addEventListener('visibilitychange', () => { if (document.hidden) pauseRace(); }); addEventListener('contextmenu', (e) => e.preventDefault());
 
 async function boot() {
   try { renderer = makeRenderer(canvas); } catch { menu.failed('It needs WebGL 2. Try a current version of Chrome, Edge, Firefox or Safari, and check that hardware acceleration is switched on.'); return; }

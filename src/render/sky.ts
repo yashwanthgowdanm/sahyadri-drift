@@ -37,7 +37,7 @@ const SKY = /* glsl */ `
 `;
 const VS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }';
 
-export interface Sky { sun: THREE.DirectionalLight & { dir: THREE.Vector3; ring: THREE.Texture }; follow(p: THREE.Vector3): void; dispose(): void }
+export interface Sky { sun: THREE.DirectionalLight & { dir: THREE.Vector3; ring: THREE.Texture }; panorama: THREE.WebGLRenderTarget; follow(p: THREE.Vector3): void; dispose(): void }
 
 /** The route's path-traced panorama, or nothing if it cannot be fetched: then the formula paints the sky. */
 export async function loadSky(id: string): Promise<THREE.Texture | null> { try { const t = await new THREE.TextureLoader().loadAsync(asset(`sky/${id}.webp`)); t.colorSpace = THREE.NoColorSpace; t.wrapS = THREE.RepeatWrapping; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; return t; } catch { return null; } }
@@ -59,5 +59,5 @@ export function makeSky(r: THREE.WebGLRenderer, scene: THREE.Scene, m: Mood, see
   sun.castShadow = true; sun.shadow.mapSize.set(shadow.size, shadow.size); const R = shadow.range; Object.assign(sun.shadow.camera, { left: -R, right: R, top: R, bottom: -R, near: 1, far: 520 }); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.06; sun.shadow.radius = m.cover > 0.75 ? 6 : 2.5;
   scene.add(sun, sun.target);
   const follow = (p: THREE.Vector3) => { const s = ((2 * R) / shadow.size) * 8, q = new THREE.Vector3(Math.round(p.x / s) * s, Math.round(p.y / s) * s, Math.round(p.z / s) * s); sun.target.position.copy(q); sun.position.copy(q).addScaledVector(dir, 260); sun.target.updateMatrixWorld(); };
-  return { sun, follow, dispose: () => { rt.dispose(); ring.dispose(); env.dispose(); scene.remove(sun, sun.target); sun.dispose(); scene.background = null; scene.environment = null; } };
+  return { sun, panorama: rt, follow, dispose: () => { rt.dispose(); ring.dispose(); env.dispose(); scene.remove(sun, sun.target); sun.dispose(); scene.background = null; scene.environment = null; } };
 }
