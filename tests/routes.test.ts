@@ -12,7 +12,7 @@ describe('routes', () => {
     const t = new Track(def);
     let maxG = 0, hair = 0, inH = false, clear = 1e9, at = 0;
     for (let i = 0; i < t.n; i++) {
-      maxG = Math.max(maxG, Math.abs(t.grade[i]));
+      if (!t.crests.some((c) => Math.abs(c - i * 2) < 22)) maxG = Math.max(maxG, Math.abs(t.grade[i]));
       const tight = Math.abs(t.kappa[i]) > 1 / 32; if (tight && !inH) hair++; inH = tight;
       for (let j = i + 40; j < t.n; j += 2) { const q = Math.hypot(t.x[i] - t.x[j], t.z[i] - t.z[j]); if (q < clear) { clear = q; at = i * DS; } }
     }

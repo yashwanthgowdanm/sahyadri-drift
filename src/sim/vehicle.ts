@@ -2,9 +2,10 @@
 // "Arcade" lives in exactly one place: the assists block, which helps a keyboard driver hold a slide.
 import { clamp, damp, lerp, smoothstep } from '../core/math';
 import { SUSPENSION, type CarSpec, type Tune } from '../data/cars';
+import { Chassis } from './chassis';
 
 export interface Controls { steer: number; throttle: number; brake: number; handbrake: number; boost: boolean }
-export interface Ground { grip: number; grade: number; /** slope to the right */ cross: number; rough: number }
+export interface Ground { grip: number; grade: number; /** slope to the right */ cross: number; rough: number; /** road height under each wheel (see Chassis for the order) */ h?: number[]; /** 0..1, hidden from the wind by a car ahead */ tow?: number; wet?: number }
 export const G = 9.81;
 
 /** Tyre curve: rises to full grip near 8 degrees of slip, then lets go gradually. */
@@ -27,11 +28,14 @@ export class Vehicle {
   reversing = false;
   boosting = false;
   lift = 0;                // >0 for a moment after lifting off at high revs: flutter and backfire
+  tyre: [number, number] = [68, 68];   // temperature of the front and rear pair, Celsius
+  drag = 0; push = 0; wing = 1;         // air resistance (m/s2), downforce (share of weight), how much of the wing is left
+  readonly chassis: Chassis;
   private sus = SUSPENSION.Sport;
   readonly ratios: number[];
 
   constructor(readonly spec: CarSpec, readonly tune: Tune = { bias: 0, suspension: 'Sport' }, public assist = true) {
-    this.sus = SUSPENSION[tune.suspension];
+    this.sus = SUSPENSION[tune.suspension]; this.chassis = new Chassis(spec, this.sus);
     // gear ratios in "metres per second at the red line"
     this.ratios = Array.from({ length: spec.gears }, (_, i) => spec.topSpeed * 1.04 * Math.pow((i + 1) / spec.gears, 0.86) * (spec.gears > 1 ? lerp(0.8, 1, i / (spec.gears - 1)) : 1));
   }
@@ -41,7 +45,7 @@ export class Vehicle {
   get beta() { return this.speed < 2 ? 0 : Math.atan2(this.vy, Math.abs(this.vx)); }
 
   reset(x: number, z: number, heading: number, speed = 0) {
-    Object.assign(this, { x, z, heading, vx: speed, vy: 0, yaw: 0, steer: 0, ax: 0, ay: 0, gear: 1, spin: 0, shift: 0 });
+    Object.assign(this, { x, z, heading, vx: speed, vy: 0, yaw: 0, steer: 0, ax: 0, ay: 0, gear: 1, spin: 0, shift: 0 }); this.tyre = [68, 68];
     while (this.gear < this.spec.gears && speed > this.ratios[this.gear - 1] * 0.8) this.gear++;
   }
 
@@ -49,7 +53,8 @@ export class Vehicle {
     const p = this.spec, m = p.mass, bias = this.tune.bias;
     const lf = p.wheelbase * (1 - p.frontBias), lr = p.wheelbase * p.frontBias;  // axle distances from the centre of mass
     const v = this.speed, dir = this.vx < -0.3 ? -1 : 1, beta = this.beta;
-    const mu = p.grip * (1 + (p.aero ?? 0) * (v / 60) ** 2) * g.grip * this.sus.bumps ** (g.rough > 0.2 ? -1 : 1);
+    this.push = (p.aero ?? 0.02) * (v / 60) ** 2 * this.wing;
+    const mu = p.grip * (1 + this.push) * g.grip * this.sus.bumps ** (g.rough > 0.2 ? -1 : 1);
 
     // --- steering: less lock at speed, quicker with stiff suspension
     const lockMax = p.steer * lerp(1, 0.2, smoothstep(6, 52, v));
@@ -92,7 +97,14 @@ export class Vehicle {
 
     // --- load on each axle
     const shiftG = clamp((this.ax * p.cgH) / (p.wheelbase * G), -0.25, 0.25) * this.sus.weight;
-    const Nf = m * G * clamp(p.frontBias - shiftG, 0.2, 0.8), Nr = m * G * clamp(1 - p.frontBias + shiftG, 0.2, 0.8);
+    let Nf = m * G * clamp(p.frontBias - shiftG, 0.2, 0.8), Nr = m * G * clamp(1 - p.frontBias + shiftG, 0.2, 0.8), held = 1;
+    if (g.h) {
+      // the springs decide how hard each pair of tyres is pressed down: light over a crest, heavy in a dip, nothing in the air
+      const ch = this.chassis; ch.step(dt, g.h, this.ax, this.ay, this.push); const part = (now: number, want: number) => clamp(now / want, 0, 1.45);
+      Nf *= lerp(1, part(ch.front, clamp(p.frontBias - shiftG / this.sus.weight, 0.2, 0.8) / p.frontBias), 0.8) * (ch.front > 0.02 ? 1 : 0); Nr *= lerp(1, part(ch.rear, clamp(1 - p.frontBias + shiftG / this.sus.weight, 0.2, 0.8) / (1 - p.frontBias)), 0.8) * (ch.rear > 0.02 ? 1 : 0); held = clamp((ch.front + ch.rear) * 0.9);
+    }
+    Nf = Math.max(Nf, 1); Nr = Math.max(Nr, 1);
+    const warmth = (t: number) => 1 - 0.05 * (1 - smoothstep(30, 62, t)) - 0.07 * smoothstep(125, 180, t);   // cold rubber slips, boiling rubber smears
 
     // --- slip angles
     const vlong = Math.max(2.2, Math.abs(this.vx));
@@ -100,7 +112,7 @@ export class Vehicle {
     this.slipR = Math.atan2(this.vy - lr * this.yaw, vlong);
 
     // --- forces along the car, limited by grip; what is used along is missing across (friction circle)
-    const capF = mu * Nf * 1.02, capR = mu * Nr * lerp(1.1, 0.93, (bias + 1) / 2);
+    const capF = mu * warmth(this.tyre[0]) * Nf * 1.02, capR = mu * warmth(this.tyre[1]) * Nr * lerp(1.1, 0.93, (bias + 1) / 2);
     const engineBrake = c.throttle < 0.05 && this.vx > 2 ? m * 0.55 : 0;
     const fxF = clamp(drive * (1 - p.drive) - brake * 0.62 * dir, -capF * 0.92, capF * 0.92);
     let wantR = drive * p.drive - brake * 0.38 * dir - engineBrake;
@@ -116,26 +128,31 @@ export class Vehicle {
 
     // --- motion
     const cs = Math.cos(this.steer), sn = Math.sin(this.steer);
-    const air = 0.42 * v * this.vx + (Math.abs(this.vx) > 0.2 ? Math.sign(this.vx) * m * 0.13 : 0);
+    this.drag = (0.6 * (p.cda ?? 0.68) * v * this.vx * (1 - 0.42 * (g.tow ?? 0))) / m;
+    const air = this.drag * m + (Math.abs(this.vx) > 0.2 ? Math.sign(this.vx) * m * 0.13 : 0);
     const hill = -m * G * g.grade * 0.8;    // a little kinder than gravity
     let FX = fxF * cs - fyF * sn + fxR - air + hill, FY = fyF * cs + fxF * sn + fyR + m * G * -g.cross;
     let MZ = lf * (fyF * cs + fxF * sn) - lr * fyR;
     const I = m * lf * lr * 1.15 * p.inertia;
 
+    // rubber: heated by sliding and spinning, cooled by air and water
+    const heat = (i: number, work: number) => { const T = this.tyre[i]; this.tyre[i] = clamp(T + ((work / m) * 0.3 * (1 - 0.5 * (g.wet ?? 0)) - (T - 34) * (0.012 + 0.0012 * v + 0.05 * (g.wet ?? 0))) * dt, 30, 190); };
+    heat(0, Math.abs(fyF * Math.sin(this.slipF)) * v * 0.9 + Math.abs(fxF) * v * 0.012 + Math.abs(fyF) * v * 0.006); heat(1, Math.abs(fyR * Math.sin(this.slipR)) * v * 0.55 + Math.abs(fxR) * (this.spin * 9 + (this.locked ? v * 0.5 : 0)) * 0.5 + Math.abs(fxR) * v * 0.008 + Math.abs(fyR) * v * 0.006);
+
     // --- assists: what makes slides last for a keyboard driver
     if (this.assist && v > 5 && dir > 0) {
       const a = Math.abs(beta), sliding = smoothstep(0.1, 0.38, a);
       // throttle keeps a slide alive instead of scrubbing the speed away
-      const along = c.throttle * sliding * m * lerp(1.5, 2.6, (bias + 1) / 2) * limiter * Math.min(1, g.grip);
+      const along = c.throttle * sliding * m * lerp(1.5, 2.6, (bias + 1) / 2) * limiter * Math.min(1, g.grip) * held;
       FX += along * Math.cos(beta); FY += along * Math.sin(beta);
       // steering asks for a turn rate; the further out the tail, the firmer the help
       const limit = lerp(0.62, 0.82, (bias + 1) / 2);
-      MZ += sliding * I * (c.steer * (1.3 + 2.3 * (1 - p.drive) * c.throttle) - this.yaw * 1.15);
-      if (a > limit) MZ += I * Math.sign(beta) * (a - limit) * 26;              // stops a spin before it starts
+      MZ += held * sliding * I * (c.steer * (1.3 + 2.3 * (1 - p.drive) * c.throttle) - this.yaw * 1.15);
+      if (a > limit) MZ += held * I * Math.sign(beta) * (a - limit) * 26;              // stops a spin before it starts
       // yaw stability: calms the pendulum when a slide ends, steps aside while the driver is provoking one
-      const ref = clamp((v * c.steer * lockMax) / p.wheelbase, (-1.15 * mu * G) / v, (1.15 * mu * G) / v), held = Math.sign(c.steer) === -Math.sign(beta) && Math.abs(c.steer) > 0.3 && c.throttle > 0.3 ? 1 : 0;
-      const calm = lerp(4.6, lerp(3.4, 0.5, held), sliding) * (this.locked ? 0.12 : 1) * (1 - 0.55 * this.spin) * lerp(1.1, 0.75, (bias + 1) / 2);
-      MZ += I * (ref - this.yaw) * calm;
+      const ref = clamp((v * c.steer * lockMax) / p.wheelbase, (-1.15 * mu * G) / v, (1.15 * mu * G) / v), hold = Math.sign(c.steer) === -Math.sign(beta) && Math.abs(c.steer) > 0.3 && c.throttle > 0.3 ? 1 : 0;
+      const calm = lerp(4.6, lerp(3.4, 0.5, hold), sliding) * (this.locked ? 0.12 : 1) * (1 - 0.55 * this.spin) * lerp(1.1, 0.75, (bias + 1) / 2);
+      MZ += held * I * (ref - this.yaw) * calm;
     }
     if (v < 4 && !this.locked) {     // parking speeds: roll where the wheels point
       const t = 1 - v / 4, yawK = (this.vx * Math.tan(this.steer)) / p.wheelbase;

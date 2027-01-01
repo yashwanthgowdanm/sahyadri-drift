@@ -3,15 +3,23 @@
 import * as THREE from 'three';
 import type { Mood } from '../data/routes';
 import { DEG } from '../core/math';
+import { asset } from '../core/pak';
 import { blit } from './textures';
 
 const SKY = /* glsl */ `
-  precision highp float; varying vec2 vUv; uniform vec3 uSun, uSunC, uZen, uHor, uGlow, uCloud, uGround; uniform float uCover, uLight, uSeed;
+  precision highp float; varying vec2 vUv; uniform vec3 uSun, uSunC, uZen, uHor, uGlow, uCloud, uGround; uniform float uCover, uLight, uSeed; uniform sampler2D tPan; uniform vec4 uPan;
   float h(vec3 p){ p = fract(p * .3183099 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
   float n(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.-2.*f); return mix(mix(mix(h(i), h(i+vec3(1,0,0)), f.x), mix(h(i+vec3(0,1,0)), h(i+vec3(1,1,0)), f.x), f.y), mix(mix(h(i+vec3(0,0,1)), h(i+vec3(1,0,1)), f.x), mix(h(i+vec3(0,1,1)), h(i+vec3(1,1,1)), f.x), f.y), f.z); }
   float fb(vec3 p){ float s = 0., a = .5; for (int i = 0; i < 6; i++) { s += a * n(p); p = p * 2.03 + 3.1; a *= .5; } return s; }
   float dens(vec2 q){ vec3 p = vec3(q, uSeed); float w = fb(p * .5 + 7.), d = fb(p + w * 1.3); return smoothstep(1. - uCover * .98, 1. - uCover * .98 + .30, d * .78 + w * .34); }
-  vec3 skyc(vec3 d){
+  // the path-traced panorama (tools/blender/skies.py): square-root coded, from 2 degrees below the horizon to straight up
+  vec3 skyp(vec3 d){
+    float low = pow(1. - max(d.y, 0.), 5.), s = max(dot(d, uSun), 0.); vec2 q = vec2(atan(d.z, d.x) / 6.2831853 + .5, (degrees(asin(clamp(d.y, -1., 1.))) + 2.) / 92.); vec3 t = texture2D(tPan, vec2(q.x, clamp(q.y, .012, .997))).rgb, c = t * t * 4. * uPan.rgb;
+    float clear = smoothstep(.9, .2, uCover) * .8 + .2; c += uSunC * smoothstep(.99975, .9999, dot(d, uSun)) * uPan.w * clear + uSunC * pow(s, 900.) * uPan.w * .04 * clear;
+    vec3 gnd = uGround * uGround * (.55 + .45 * low) * min(dot(uPan.rgb, vec3(.33)), 1.2); return mix(gnd, c, smoothstep(-.03, .004, d.y)) * uLight; }
+  vec3 skyq(vec3 d);
+  vec3 skyc(vec3 d){ return uPan.w > 0. ? skyp(d) : skyq(d); }
+  vec3 skyq(vec3 d){
     float up = max(d.y, 0.), s = max(dot(d, uSun), 0.), low = pow(1. - up, 5.);
     vec3 c = mix(uZen * uZen, uHor * uHor, low * .92 + .08 * pow(1. - up, 1.6));
     vec2 f = normalize(d.xz + 1e-5), g = normalize(uSun.xz + 1e-5); float side = max(dot(f, g), 0.);
@@ -31,17 +39,20 @@ const VS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position
 
 export interface Sky { sun: THREE.DirectionalLight & { dir: THREE.Vector3; ring: THREE.Texture }; follow(p: THREE.Vector3): void; dispose(): void }
 
-export function makeSky(r: THREE.WebGLRenderer, scene: THREE.Scene, m: Mood, seed: number, shadow: { size: number; range: number }, res = 2048): Sky {
+/** The route's path-traced panorama, or nothing if it cannot be fetched: then the formula paints the sky. */
+export async function loadSky(id: string): Promise<THREE.Texture | null> { try { const t = await new THREE.TextureLoader().loadAsync(asset(`sky/${id}.webp`)); t.colorSpace = THREE.NoColorSpace; t.wrapS = THREE.RepeatWrapping; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; return t; } catch { return null; } }
+
+export function makeSky(r: THREE.WebGLRenderer, scene: THREE.Scene, m: Mood, seed: number, shadow: { size: number; range: number }, res = 2048, pano: THREE.Texture | null = null, night = false): Sky {
   const az = m.sunAz * DEG, el = m.sunEl * DEG, dir = new THREE.Vector3(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el));
   const col = (c: string) => new THREE.Color(c).convertLinearToSRGB(); // shader squares these itself
-  const U = { uSun: { value: dir }, uSunC: { value: new THREE.Color(m.sunColor) }, uZen: { value: col(m.zenith) }, uHor: { value: col(m.horizon) }, uGlow: { value: col(m.glow) }, uCloud: { value: col(m.cloud) }, uGround: { value: col(m.ground) }, uCover: { value: m.cover }, uLight: { value: m.light }, uSeed: { value: seed * 0.37 } };
+  const U = { uSun: { value: dir }, uSunC: { value: new THREE.Color(m.sunColor) }, uZen: { value: col(m.zenith) }, uHor: { value: col(m.horizon) }, uGlow: { value: col(m.glow) }, uCloud: { value: col(m.cloud) }, uGround: { value: col(m.ground) }, uCover: { value: m.cover }, uLight: { value: m.light }, uSeed: { value: seed * 0.37 }, tPan: { value: pano }, uPan: { value: new THREE.Vector4(1, 1, 1, pano ? (night ? 2.2 : 60) : 0) } }; if (pano && !night) { const k = m.cover > 0.9 ? 0.9 : 1.12; U.uPan.value.set(k, k * 1.02, k * 1.06, 60); }
   const pan = new THREE.ShaderMaterial({ uniforms: U, vertexShader: VS, fragmentShader: SKY + 'void main(){ float ph = (vUv.x - .5) * 6.2831853, th = (vUv.y - .5) * 3.14159265; gl_FragColor = vec4(min(skyc(vec3(cos(ph) * cos(th), sin(th), sin(ph) * cos(th))), vec3(40.)), 1.); }', depthTest: false, depthWrite: false });
   const rt = new THREE.WebGLRenderTarget(res, res / 2, { type: THREE.HalfFloatType, depthBuffer: false, magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter }); rt.texture.mapping = THREE.EquirectangularReflectionMapping; rt.texture.wrapS = THREE.RepeatWrapping;
   blit(r, pan, rt);
   // haze colour for every direction, read just above the horizon
   const hz = new THREE.ShaderMaterial({ uniforms: U, vertexShader: VS, fragmentShader: SKY + 'void main(){ vec3 c = vec3(0.); for (int j = 0; j < 6; j++) for (int i = -3; i <= 3; i++) { float ph = (vUv.x - .5) * 6.2831853 + float(i) * .05, th = .012 + float(j) * .018; c += min(skyc(vec3(cos(ph) * cos(th), sin(th), sin(ph) * cos(th))), vec3(2.2)); } gl_FragColor = vec4(c / 42., 1.); }', depthTest: false, depthWrite: false });
   const ring = new THREE.WebGLRenderTarget(128, 1, { type: THREE.HalfFloatType, depthBuffer: false, magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter }); ring.texture.wrapS = THREE.RepeatWrapping; blit(r, hz, ring);
-  pan.dispose(); hz.dispose();
+  pan.dispose(); hz.dispose(); pano?.dispose();
   const pm = new THREE.PMREMGenerator(r), env = pm.fromEquirectangular(rt.texture); pm.dispose();
   scene.background = rt.texture; scene.environment = env.texture; scene.environmentIntensity = 1;
   const sun = new THREE.DirectionalLight(new THREE.Color(m.sunColor), m.sunPower) as Sky['sun']; sun.dir = dir; sun.ring = ring.texture;

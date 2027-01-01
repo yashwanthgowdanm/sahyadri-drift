@@ -25,6 +25,7 @@ export class Track {
   readonly startS = 90;              // start line: room behind it for the grid
   readonly finishS: number;
   readonly sectors: number[];
+  readonly crests: number[] = [];    // tops of the humps worth a jump
   readonly def: RouteDef;
 
   constructor(def: RouteDef) {
@@ -81,6 +82,10 @@ export class Track {
       for (let i = 0; i < n; i++) { let s = 0; for (let j = -w; j <= w; j++) s += this.y[clamp(i + j, 0, n - 1)]; o[i] = s / (2 * w + 1); }
       this.y.set(o);
     }
+    // crests: short humps on the quicker straights, sharp enough to fly over
+    const clear = (c: number, w: number) => { for (let j = -w; j <= w; j++) if (Math.abs(k[clamp(c + j, 0, n - 1)]) > 0.004) return false; const at = (c * DS) / this.length; return at > 0.07 && at < 0.93 && !(def.bridges ?? []).some(([b, len]) => Math.abs(at - b) * this.length < len / 2 + 50); };
+    const spots: { i: number; w: number }[] = []; for (let i = 30; i < n - 60; i++) if (clear(i, 15)) { let w = 15; while (w < 60 && clear(i, w + 1)) w++; spots.push({ i, w }); } spots.sort((a, b) => b.w - a.w);
+    for (const q of spots) { if (this.crests.length >= (def.crests ?? 0)) break; if (this.crests.some((c) => Math.abs(c - q.i * DS) < this.length * 0.12)) continue; const hgt = 1.15, len = 34; this.crests.push(q.i * DS); for (let j = -9; j <= 9; j++) { const u = (j * DS) / len; if (Math.abs(u) < 0.5) this.y[q.i + j] += hgt * 0.5 * (1 + Math.cos(u * 2 * Math.PI)); } }
     for (let i = 0; i < n; i++) this.grade[i] = (this.y[Math.min(n - 1, i + 1)] - this.y[Math.max(0, i - 1)]) / ((Math.min(n - 1, i + 1) - Math.max(0, i - 1)) * DS);
     // 4. width: wider in tight bends and in named drift zones
     for (let i = 0; i < n; i++) {
@@ -142,6 +147,9 @@ export class Track {
   /** Banking: bends lean inwards, up to 4 %. */
   bank(s: number) { return clamp(this.sample(this.kappa, s) * 1.6, -0.04, 0.04); }
   crossfall(s: number, d: number) { return -d * this.bank(s); }
+
+  /** Height of the road surface, smooth between samples so the springs never feel the joints. */
+  height(s: number, d: number) { const f = this.idx(s), i = Math.floor(f), t = f - i, a = this.y[Math.max(0, i - 1)], b = this.y[i], c = this.y[i + 1], e = this.y[Math.min(this.n - 1, i + 2)]; return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - e + t * (3 * (b - c) + e - a))) + this.crossfall(s, d); }
 
   /** Nearest place on the road, searched around a hint so a car on one leg never jumps to the next. */
   project(x: number, z: number, hint: number, range = 14): { s: number; d: number } {

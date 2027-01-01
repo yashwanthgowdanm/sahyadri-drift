@@ -5,14 +5,17 @@ import { clamp, lerp, rng, smoothstep, TAU } from '../core/math';
 import { lit, mode } from '../render/lite';
 import { forgetProps, propMaterial, surf, SURF_GLSL } from '../render/textures';
 import { DS } from '../sim/track';
+import type { Prop, PropKind } from '../sim/props';
+import { kit, occluded, propShape } from './kit';
+import { Cloth } from './lines';
 import type { Race } from '../sim/race';
 import type { Landmark } from '../data/routes';
 
 const stds = new Map<string, THREE.MeshStandardMaterial>();
-const std = (color: string, roughness = 0.8, metalness = 0, extra: THREE.MeshStandardMaterialParameters = {}) => { const k = color + roughness + metalness + JSON.stringify(extra); let m = stds.get(k); if (!m) stds.set(k, (m = lit({ color, roughness, metalness, ...extra }))); return m; };
+const std = (color: string, roughness = 0.8, metalness = 0, extra: THREE.MeshStandardMaterialParameters = {}) => { const k = color + roughness + metalness + JSON.stringify(extra); let m = stds.get(k); if (!m) stds.set(k, (m = occluded(lit({ color, roughness, metalness, ...extra }), 'std'))); return m; };
 const box = (w: number, h: number, d: number, x = 0, y = 0, z = 0) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
 const cyl = (r0: number, r1: number, h: number, x = 0, y = 0, z = 0, s = 10) => new THREE.CylinderGeometry(r0, r1, h, s).translate(x, y, z);
-const plain = (g: THREE.BufferGeometry) => { const q = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(q.attributes)) if (!['position', 'normal', 'uv'].includes(k)) q.deleteAttribute(k); if (!q.attributes.uv) q.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(q.attributes.position.count * 2), 2)); return q; };
+const plain = (g: THREE.BufferGeometry) => { const q = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(q.attributes)) if (!['position', 'normal', 'uv', 'occ'].includes(k)) q.deleteAttribute(k); if (!q.attributes.occ) q.setAttribute('occ', new THREE.Float32BufferAttribute(new Float32Array(q.attributes.position.count), 1)); if (!q.attributes.uv) q.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(q.attributes.position.count * 2), 2)); return q; };
 
 /** Words on boards. Hind carries Latin and Devanagari, the system fills in Kannada. */
 export function sign(lines: { t: string; size: number; color?: string; font?: string; y?: number }[], o: { w: number; h: number; bg: string; border?: string; px?: number; worn?: number; draw?: (g: CanvasRenderingContext2D, w: number, h: number) => void }) {
@@ -31,13 +34,13 @@ export class Roadside {
 
   constructor(private r: THREE.WebGLRenderer, private race: Race, private heightAt: (x: number, z: number) => number) { stds.clear(); forgetProps();
     this.stone = propMaterial(surf(r, 'masonry'), { metres: 3 }); this.conc = propMaterial(surf(r, 'plaster'), { metres: 2.6, tint: '#c9c4b8' }); this.plaster = surf(r, 'plaster'); this.roof = propMaterial(surf(r, 'tiles'), { metres: 2.4, local: true, side: THREE.DoubleSide }); this.lat = propMaterial(surf(r, 'laterite'), { metres: 2.6, bump: 0.8 });
-    this.rust = std('#5b4a40', 0.7, 0.6); this.wood = std('#4a3524', 0.85); this.tin = propMaterial(surf(r, 'plaster'), { metres: 4, tint: '#8d9aa0', rough: 0.55, metal: 0.55, side: THREE.DoubleSide });
+    this.glow = std('#1a0d04', 0.6, 0, { emissive: '#ffb25a', emissiveIntensity: race.route.night ? 2.2 : 0.35 }); this.bulb = std('#1a0d04', 0.4, 0, { emissive: '#ffc46b', emissiveIntensity: 9 }); this.rust = std('#5b4a40', 0.7, 0.6); this.wood = std('#4a3524', 0.85); this.tin = propMaterial(surf(r, 'plaster'), { metres: 4, tint: '#8d9aa0', rough: 0.55, metal: 0.55, side: THREE.DoubleSide });
   }
   blocked = (x: number, z: number, r: number) => this.clear.some((c) => (c.x - x) ** 2 + (c.z - z) ** 2 < (c.r + r) ** 2);
   update(t: number, dt: number) { for (const f of this.tick) f(t, dt); }
 
   /** Landmarks first (they reserve their ground), then barriers and signs. */
-  build() { const t = this.race.track; for (const m of t.def.landmarks) this.landmark(m, m.at * t.length, m.side ?? 1); this.barriers(); this.signs(); this.gates(); this.coneMesh(); this.merge(); }
+  build() { const t = this.race.track; for (const m of t.def.landmarks) this.landmark(m, m.at * t.length, m.side ?? 1); this.barriers(); this.signs(); this.gates(); this.propMeshes(); this.merge(); }
 
   /** Everything that never moves is joined by material and by 220 m square: hundreds of objects become a few dozen draw calls. */
   private merge() {
@@ -112,11 +115,10 @@ export class Roadside {
     const im = new THREE.InstancedMesh(fg, fm, L.length), C = new THREE.Color(); L.forEach((m, i) => { im.setMatrixAt(i, m); im.setColorAt(i, C.set(['#e0701a', '#f1e9d6', '#2d7a46', '#e6b01c'][i % 4])); }); im.castShadow = true; im.frustumCulled = false; this.group.add(im);
   }
 
-  private coneMesh() {
-    const n = this.race.cones.length; if (!n) return; const g = mergeGeometries([box(0.42, 0.04, 0.42, 0, 0.02, 0), cyl(0.035, 0.16, 0.7, 0, 0.38, 0, 14)].map(plain))!, m = std('#e2541b', 0.6);
-    m.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vH;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvH = position.y;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vH;').replace('#include <color_fragment>', 'if ((vH > .30 && vH < .44) || (vH > .54 && vH < .62)) diffuseColor.rgb = vec3(.72); if (vH < .045) diffuseColor.rgb = vec3(.02);'); }; m.customProgramCacheKey = () => 'cone' + mode.lite;
-    const c = (this.cones = new THREE.InstancedMesh(g, m, n)); c.castShadow = c.receiveShadow = true; c.frustumCulled = false; this.group.add(c); const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), P = new THREE.Vector3(), S = new THREE.Vector3(1, 1, 1);
-    const put = () => { this.race.cones.forEach((k, i) => { const fl = k.hit ? clamp(k.rot, 0, 99) : 0; c.setMatrixAt(i, M.compose(P.set(k.x, k.y + (k.hit ? 0.15 : 0), k.z), Q.setFromEuler(E.set(fl, k.s, fl * 0.7)), S)); }); c.instanceMatrix.needsUpdate = true; }; put(); this.tick.push(() => { if (this.race.cones.some((k) => k.hit && (k.vx || k.vz))) put(); });
+  /** Everything that can be knocked about: one draw per kind, moved by the simulation. */
+  private propMeshes() {
+    const P = this.race.props, kinds = new Map<PropKind, Prop[]>(); for (const p of P.list) (kinds.get(p.kind) ?? kinds.set(p.kind, []).get(p.kind)!).push(p); const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
+    for (const [k, L] of kinds) { const [g, m] = propShape(k), c = new THREE.InstancedMesh(g, m, L.length), put = (p: Prop, i: number) => c.setMatrixAt(i, M.compose(V.set(p.x, p.y, p.z), Q.set(...p.q), one)); L.forEach(put); c.castShadow = c.receiveShadow = true; c.frustumCulled = false; this.group.add(c); const busy = new Set<number>(), at = new Map(L.map((p, i) => [p, i])); this.tick.push(() => { for (const p of P.moving) { const i = at.get(p); if (i !== undefined) busy.add(i); } if (!busy.size) return; for (const i of busy) { put(L[i], i); if (L[i].state !== 1) busy.delete(i); } c.instanceMatrix.needsUpdate = true; }); }
   }
 
   // ---------- landmarks
@@ -140,31 +142,30 @@ export class Roadside {
     }
   }
 
-  /** Konkan house: washed walls, deep tiled roof, a verandah on posts. */
+  /** Sets down something from the Blender kit. tint = wall colours. Front faces +z. */
+  private place(name: string, g: THREE.Object3D, tint: [string, string] = ['#e9d9b4', '#a5523a']) {
+    const k = kit(name), P = (t: string, metres = 3, bump = 0.5) => propMaterial(this.plaster, { metres, tint: t, bump }), M: Record<string, () => THREE.Material> = { wall: () => P(tint[0]), wall2: () => P(tint[1]), blue: () => P('#3f7f8e', 2), board: () => P('#8d2b22', 2), conc: () => this.conc, roof: () => this.roof, ridge: () => propMaterial(this.plaster, { metres: 1.2, tint: '#a0492c' }), lat: () => this.lat, stone: () => this.stone, tin: () => this.tin, rust: () => this.rust, wood: () => this.wood, paintwood: () => P(['#2f6f78', '#3d6b45', '#7a4a2a', '#38568a'][(name.length * 3 + tint[0].charCodeAt(2)) % 4], 1.4, 0.3), dark: () => std('#0c0b0a', 0.5), red: () => std('#a8281e', 0.5), leaf: () => std('#3f6a22', 0.8), black: () => std('#17181a', 0.5), marigold: () => std('#f08a12', 0.8), brass: () => std('#d9a53a', 0.25, 1), jar: () => std('#b5601c', 0.2), glass: () => std('#c8d2d0', 0.08), chrome: () => std('#c9ccca', 0.25, 1), glow: () => this.glow, bulb: () => this.bulb };
+    for (const [m, q] of k.parts) this.add(q, (M[m] ?? M.wall)(), g, m !== 'glow' && m !== 'bulb'); if (k.meta?.lamp) this.spots.push({ kind: 'lamp', pos: g.localToWorld(new THREE.Vector3(...k.meta.lamp)), size: k.meta.kind === 'temple' ? 1.5 : 1 }); return k.meta!;
+  }
+  private glow!: THREE.MeshStandardMaterial; private bulb!: THREE.MeshStandardMaterial;
+
+  /** A house from the grammar's street: another plan, roof and colour each time. */
   private house(s: number, side: 1 | -1, off: number, k: number) {
-    const R = rng(k * 91 + 3), g = this.stand(s, side, off, { clear: 7 }), w = 7 + R() * 3, d = 5.5 + R() * 1.5, h = 2.9, wall = propMaterial(this.plaster, { metres: 3, tint: ['#e9d9b4', '#9fc3c4', '#e7b79a', '#dfe3d3', '#c9d7a6', '#e6c6c0'][k % 6], bump: 0.5 }), dark = std('#15130f', 0.35); g.rotation.y += Math.PI + (R() - 0.5) * 0.2; g.position.y -= 0.2;
-    this.add([box(w, h + 1.5, d, 0, h / 2 - 0.75, 0)], wall, g); this.add([box(w + 0.5, 1.8, d + 0.5, 0, -0.75, 0), box(w, 0.5, 2, 0, -0.1, d / 2 + 1)], this.lat, g);
-    const rf = (W: number, D: number, H: number, y: number, z: number) => { const a = new THREE.BufferGeometry(), x = W / 2, q = D / 2, e = W / 2 - Math.min(1.6, W * 0.2); const P = [-x, 0, q, x, 0, q, e, H, 0, -x, 0, q, e, H, 0, -e, H, 0, x, 0, -q, -x, 0, -q, -e, H, 0, x, 0, -q, -e, H, 0, e, H, 0, x, 0, q, x, 0, -q, e, H, 0, -x, 0, -q, -x, 0, q, -e, H, 0]; a.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); a.computeVertexNormals(); a.translate(0, y, z); return a; };
-    this.add(rf(w + 1.7, d + 1.9, 2.3, h - 0.25, 0), this.roof, g); const pr = new THREE.PlaneGeometry(w + 1, 2.9).rotateX(-Math.PI / 2 + 0.42).translate(0, h - 0.5, d / 2 + 1.35); this.add(pr, this.roof, g);
-    this.add([-1, -0.33, 0.33, 1].map((u) => cyl(0.08, 0.09, 2.4, u * w * 0.46, 1.1, d / 2 + 2.3, 8)), this.wood, g); this.add([box(0.95, 2, 0.1, 0, 1, d / 2 + 0.01), box(1.1, 1, 0.1, -w * 0.3, 1.45, d / 2 + 0.01), box(1.1, 1, 0.1, w * 0.3, 1.45, d / 2 + 0.01)], dark, g); this.add([box(1.3, 0.1, 0.2, -w * 0.3, 0.9, d / 2 + 0.05), box(1.3, 0.1, 0.2, w * 0.3, 0.9, d / 2 + 0.05), box(0.08, 1, 0.14, -w * 0.3, 1.45, d / 2 + 0.04), box(0.08, 1, 0.14, w * 0.3, 1.45, d / 2 + 0.04), box(0.08, 2, 0.14, 0, 1, d / 2 + 0.04)], this.wood, g);
+    const t = this.race.track, R = rng(k * 91 + 3 + t.def.seed), g = this.stand(s, side, off, { clear: 8 }), n = (k * 5 + t.def.seed * 3) % 14; g.rotation.y += Math.PI + (R() - 0.5) * 0.2; g.position.y -= 0.1; g.updateMatrixWorld(true);
+    const m = this.place('house' + n, g, [['#e9d9b4', '#9fc3c4', '#e7b79a', '#dfe3d3', '#c9d7a6', '#e6c6c0', '#efe6d2', '#a9bcd6'][(k + t.def.seed) % 8], ['#a5523a', '#5d7f86', '#8c5a3a', '#7a8b5a', '#b0764a'][(k * 2 + t.def.seed) % 5]]);
+    if (m.board) { const [w, h, y, z] = m.board, names = t.def.state.startsWith('K') ? ['ಶ್ರೀ ಗಣೇಶ ಸ್ಟೋರ್ಸ್', 'ಕಾಫಿ · ತಿಂಡಿ', 'GHAT TYRES'] : ['श्री गणेश स्टोअर्स', 'चहा · वडापाव', 'GHAT TYRES']; const b = this.add(new THREE.PlaneGeometry(w, h), sign([{ t: names[k % 3], size: 0.52, color: '#fbf3dc' }], { w, h, bg: ['#1d4d75', '#a62a20', '#24603c'][k % 3], border: '#f0c02e', px: 90 }), g, false); b.position.set(0, y, z); }
   }
 
   private stall(s: number, side: 1 | -1, text: string) {
-    const g = this.stand(s, side, 4.6, { clear: 5 }); g.rotation.y += Math.PI; // +z now faces the road
-    const blue = propMaterial(this.plaster, { metres: 2, tint: '#3f7f8e', bump: 0.4 }); this.add([box(4.4, 2.5, 0.1, 0, 1.2, -1.5), box(0.1, 2.5, 2.4, -2.2, 1.2, -0.35), box(4.4, 1, 0.5, 0, 0.45, 0.95)], blue, g); this.add(box(4.9, 0.05, 4, 0, 0, 0).rotateX(0.1).translate(0, 2.65, 0.35), this.tin, g); this.add([[-2.2, 2.1], [2.2, 2.1], [2.2, -1.5]].map(([x, z]) => cyl(0.05, 0.05, 2.7, x, 1.3, z, 6)), this.wood, g);
-    this.add([box(1.9, 0.06, 0.32, -1.1, 0.46, 2.9), box(1.9, 0.06, 0.32, 1.3, 0.46, 2.9), ...[-1.9, -0.3, 0.5, 2.1].map((x) => box(0.06, 0.46, 0.28, x, 0.23, 2.9))], this.wood, g); this.add([cyl(0.2, 0.17, 0.3, 0.8, 1.1, 0.95, 16), cyl(0.15, 0.12, 0.24, 1.3, 1.07, 0.9, 16), cyl(0.05, 0.05, 0.1, 0.8, 1.3, 0.95, 8)], std('#c9ccca', 0.28, 1), g);
-    this.add([0, 1, 2, 3, 4].map((i) => cyl(0.07, 0.07, 0.24, -1.7 + i * 0.22, 1.08, 0.95, 10)), std('#b5601c', 0.2), g); const b = this.add(new THREE.PlaneGeometry(4.2, 0.72), sign([{ t: text, size: 0.56, color: '#fbf3dc' }], { w: 4.2, h: 0.72, bg: '#b3261e', border: '#f0c02e' }), g); b.position.set(0, 2.42, 2.42); b.rotation.x = -0.05;
-    const bulb = this.add(new THREE.SphereGeometry(0.06, 10, 8), new THREE.MeshStandardMaterial({ color: '#000', emissive: '#ffc46b', emissiveIntensity: 7 }), g, false); bulb.position.set(0, 2.1, 0.6); this.spots.push({ kind: 'smoke', pos: g.localToWorld(new THREE.Vector3(1.6, 2.6, 0)), size: 0.5 });
+    const g = this.stand(s, side, 4.6, { clear: 5 }); g.rotation.y += Math.PI; g.updateMatrixWorld(true); const m = this.place('stall', g), [w, h, y, z] = m.board!; const b = this.add(new THREE.PlaneGeometry(w, h), sign([{ t: text, size: 0.56, color: '#fbf3dc' }], { w, h, bg: '#b3261e', border: '#f0c02e' }), g); b.position.set(0, y - 0.1, z); this.spots.push({ kind: 'smoke', pos: g.localToWorld(new THREE.Vector3(0.8, 1.6, 0.95)), size: 0.5 });
   }
 
-  /** Roadside temple: stepped plinth, curved spire, kalash, saffron flag. */
+  /** Roadside temple with its lamp tower and saffron flag. */
   private shrine(s: number, side: 1 | -1) {
-    const g = this.stand(s, side, 6, { clear: 4.5 }); g.rotation.y += Math.PI; const white = propMaterial(this.plaster, { metres: 2, tint: '#f2e4cf', bump: 0.4 }), red = propMaterial(this.plaster, { metres: 2, tint: '#c2512b', bump: 0.4 });
-    this.add([box(4.2, 1.6, 4.2, 0, -0.4, 0), box(3.6, 0.3, 3.6, 0, 0.55, 0)], this.lat, g); this.add([box(2.3, 2.1, 2.3, 0, 1.7, -0.2), ...[[-0.95, 1.35], [0.95, 1.35]].map(([x, z]) => cyl(0.12, 0.14, 2, x, 1.7, z, 10)), box(2.7, 0.22, 3.5, 0, 2.82, 0.2)], white, g);
-    const pr = new THREE.LatheGeometry(Array.from({ length: 12 }, (_, i) => { const u = i / 11; return new THREE.Vector2(1.35 * Math.pow(1 - u, 0.62) + 0.1 + (i % 2) * 0.05, u * 3.1); }), 8).rotateY(Math.PI / 8).translate(0, 2.9, -0.2); this.add([pr, box(2.5, 0.12, 2.5, 0, 2.96, -0.2)], red, g); this.add([new THREE.SphereGeometry(0.2, 14, 10).translate(0, 6.15, -0.2), cyl(0.02, 0.08, 0.4, 0, 6.45, -0.2, 8)], std('#d9a53a', 0.25, 1), g); this.add(box(1, 1.6, 0.1, 0, 1.45, 0.96), std('#120d0a', 0.6), g);
-    const lamp = this.add(new THREE.SphereGeometry(0.05, 8, 6), new THREE.MeshStandardMaterial({ color: '#000', emissive: '#ff9a3c', emissiveIntensity: 9 }), g, false); lamp.position.set(0, 1.1, 1.05); this.add(cyl(0.04, 0.05, 7.2, 2.3, 3.2, 1.5, 8), this.wood, g); this.flag(g, 2.3, 6.3, 1.5, '#e8701a');
+    const g = this.stand(s, side, 6.6, { clear: 6 }); g.rotation.y += Math.PI; g.updateMatrixWorld(true); const n = (this.race.track.def.seed + Math.round(s)) % 3, m = this.place('temple' + n, g, [['#f2e4cf', '#c2512b'], ['#f4ead8', '#b98a2c'], ['#e8d6c0', '#7f8c9a']][n] as [string, string]); const [x, y, z] = m.flag!; this.add(cyl(0.02, 0.03, 1.6, x, y + 0.6, z, 6), this.wood, g); this.flag(g, x, y + 1.0, z, '#e8701a', 0.8);
   }
-  private flag(g: THREE.Object3D, x: number, y: number, z: number, color: string, k = 1) { const geo = new THREE.PlaneGeometry(1.5 * k, 0.9 * k, 14, 5).translate(0.75 * k, 0, 0), p0 = (geo.attributes.position.array as Float32Array).slice(), m = this.add(geo, std(color, 0.85, 0, { side: THREE.DoubleSide }), g); m.userData.moves = true; m.position.set(x, y, z); this.tick.push((t) => { const p = geo.attributes.position; for (let i = 0; i < p.count; i++) { const u = p0[i * 3] / (1.5 * k), v = p0[i * 3 + 1]; p.setXYZ(i, p0[i * 3], v * (1 - u * 0.75) - u * u * 0.14 * k, Math.sin(t * 7 - u * 6 + x) * 0.16 * u * k); } p.needsUpdate = true; geo.computeVertexNormals(); }); }
+  private flag(g: THREE.Object3D, x: number, y: number, z: number, color: string, k = 1) { g.updateMatrixWorld(true); const c = new Cloth(g.localToWorld(new THREE.Vector3(x, y, z)), 1.5 * k, 0.9 * k, std(color, 0.85, 0, { side: THREE.DoubleSide }), k > 2 || mode.lite); c.mesh.userData.moves = true; this.group.add(c.mesh); this.cloths.push(c); this.tick.push((t, dt) => c.update(t, dt)); }
+  cloths: Cloth[] = [];
 
   private checkpost(s: number, text: string) {
     const t = this.race.track, p = t.place(s, 0), g = new THREE.Group(), W = t.sample(t.half, s) + 1.9; g.position.set(p.x, t.sample(t.y, s), p.z); g.rotation.y = -p.heading - Math.PI / 2; this.group.add(g); this.clear.push({ x: p.x, z: p.z, r: W + 5 });

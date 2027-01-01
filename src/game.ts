@@ -1,7 +1,7 @@
 // GAME: one running race on screen. Connects the simulation to cars, effects, camera and sound.
 import * as THREE from 'three';
 import { clamp, damp } from './core/math';
-import { CarModel, loadCars, type CarLook } from './cars/model';
+import { CarModel, loadCars, loadHero, type CarLook } from './cars/model';
 import { SUSPENSION } from './data/cars';
 import { CameraRig } from './render/camera';
 import { QUALITY, type Quality, type QualityId } from './render/quality';
@@ -17,9 +17,9 @@ export class Game {
   constructor(readonly r: THREE.WebGLRenderer, readonly setup: RaceSetup & { quality: QualityId }, readonly look: CarLook) { this.q = { ...QUALITY[setup.quality] }; this.race = new Race(setup); this.world = new World(r, this.race, this.cam, this.q); this.dust = new THREE.Color(this.race.route.rock === 'basalt' ? '#a08c74' : '#b98a66'); }
 
   async load(tick: (p: number, what: string) => Promise<void>) {
-    await loadCars(); this.resize(); await this.world.build(tick); const wet = this.race.route.mood.wet, sc = this.world.scene;
-    this.car = new CarModel(this.setup.car, this.look, true, wet); sc.add(this.car.root); this.car.dirt = 0.3;
-    for (const a of this.race.rivals) { const k = a.rival, m = new CarModel(k.car, { base: k.base, second: k.second, pattern: k.pattern, number: k.number }, false, wet); this.rivals.push(m); sc.add(m.root); }
+    await loadCars(); await loadHero(this.setup.car); this.resize(); await this.world.build(tick); const wet = this.race.route.mood.wet, night = !!this.race.route.night, sc = this.world.scene;
+    this.car = new CarModel(this.setup.car, this.look, true, wet, night); sc.add(this.car.root); this.car.dirt = 0.3; this.car.ground = (x, z, h) => { const q = this.race.track.project(x, z, this.race.ps, 30); void h; return this.race.track.height(q.s, q.d); };
+    for (const a of this.race.rivals) { const k = a.rival, m = new CarModel(k.car, { base: k.base, second: k.second, pattern: k.pattern, number: k.number }, false, wet, night); this.rivals.push(m); sc.add(m.root); }
     this.poses(1 / 60); this.rig.snap(); this.place(1 / 60); this.world.look.sharp(this.car.root, ...this.rivals.slice(0, 7).map((m) => m.root));
     await tick(0.96, 'Warming the tyres'); this.r.compile(sc, this.cam); this.world.update(1 / 60, 0, this.vel); this.world.look.render(); await tick(1, 'Ready'); this.world.look.prev = null;
   }
@@ -28,7 +28,7 @@ export class Game {
   /** One displayed frame. */
   frame(dt: number, c: Controls) {
     dt = Math.min(dt, 0.1); this.time += dt; const race = this.race; if (this.auto) c = race.autopilot(this.flair); race.advance(dt, c);
-    for (const e of race.events) { if (e.type === 'wall') { this.rig.kick(clamp(e.force / 9, 0.1, 0.8)); this.sparksAt(e.side, e.force); } if (e.type === 'bump') this.rig.kick(clamp(e.force / 8, 0.05, 0.5)); if (e.type === 'cone') this.rig.kick(0.12); if (e.type === 'reset') this.rig.snap(); this.onEvent(e); } race.events.length = 0;
+    for (const e of race.events) { if (e.type === 'wall') { this.rig.kick(clamp(e.force / 9, 0.1, 0.8)); this.sparksAt(e.side, e.force); } if (e.type === 'bump') this.rig.kick(clamp(e.force / 8, 0.05, 0.5)); if (e.type === 'prop') this.rig.kick(0.1); if (e.type === 'land') { this.rig.kick(clamp(e.force / 7, 0.1, 0.7)); this.sparksUnder(e.force); } if (e.type === 'panel') this.car.drop(e.panel, this.world.scene, this.vel); if (e.type === 'reset') this.rig.snap(); this.onEvent(e); } race.events.length = 0;
     this.poses(dt, c); this.effects(dt, c); this.place(dt); this.world.update(dt, this.time, this.vel); const L = this.world.look; L.o.blur = this.q.blur * clamp((race.player.speed - 14) / 30) * (this.orbit ? 0 : 1); this.r.info.reset(); L.render(); this.watch(dt);
   }
   /** Draws again without moving anything: pause and menus. */
@@ -37,9 +37,10 @@ export class Game {
 
   private poses(dt: number, c?: Controls) {
     const race = this.race, p = race.player, k = race.playerPose(), C = Math.cos(p.heading), S = Math.sin(p.heading); this.vel.set(C * p.vx - S * p.vy, 0, S * p.vx + C * p.vy); this.rough += ((race.feel.kind === 'rumble' ? 1 : race.feel.kind === 'gravel' ? 0.8 : 0.12) - this.rough) * damp(dt, 0.05);
-    this.car.pose(k, { steer: p.steer, v: p.vx, ax: p.ax, ay: p.ay, brake: !!c && c.brake > 0.1, lock: p.locked, soft: SUSPENSION[this.setup.tune.suspension].roll, rough: this.rough, spin: p.spin }, dt);
+    this.car.pose(k, { steer: p.steer, v: p.vx, ax: p.ax, ay: p.ay, brake: !!c && c.brake > 0.1, lock: p.locked, soft: SUSPENSION[this.setup.tune.suspension].roll, rough: this.rough * 0.5, spin: p.spin, ch: p.chassis, look: -clamp(p.beta, -0.6, 0.6) }, dt); this.car.damage(race.damage, p.speed, this.time);
     this.rivals.forEach((m, i) => { const a = race.rivals[i], q = race.rivalPose(a), vis = Math.hypot(q.x - p.x, q.z - p.z) < 700; m.root.visible = vis; if (vis) m.pose(q, { steer: clamp(race.track.sample(race.track.kappa, a.s + 6) * 2.5 - a.slide * 0.9, -0.6, 0.6), v: a.v, ax: a.braking ? -7 : a.throttle * 3, ay: a.v * a.v * race.track.sample(race.track.kappa, a.s), brake: a.braking, lock: false, soft: 1.1, rough: 0.15, spin: 0 }, dt); });
   }
+  private sparksUnder(f: number) { if (f < 2.2) return; for (let i = 0; i < f * 5; i++) { this.v.set((Math.random() - 0.5) * 1.4, 0.08, (Math.random() - 0.5) * 3.4); this.car.root.localToWorld(this.v); this.world.sparks.emit(this.v.x, this.v.y, this.v.z, this.vel.x * 0.7 + Math.random() * 2 - 1, 0.5 + Math.random() * 1.8, this.vel.z * 0.7 + Math.random() * 2 - 1, 0.012); } }
   private sparksAt(side: number, f: number) { const p = this.car.root, n = Math.min(26, 5 + f * 4); for (let i = 0; i < n; i++) { this.v.set(-side * 0.95, 0.3 + Math.random() * 0.4, (Math.random() - 0.5) * 3.4); p.localToWorld(this.v); this.world.sparks.emit(this.v.x, this.v.y, this.v.z, this.vel.x * 0.5 + (Math.random() - 0.5) * 5, 1 + Math.random() * 3.5, this.vel.z * 0.5 + (Math.random() - 0.5) * 5, 0.014); } }
 
   private effects(dt: number, c: Controls) {
@@ -65,8 +66,9 @@ export class Game {
 
   // ---------- the lay-by behind the menu
   private yaw = 0;
-  park() { const R = this.race, t = R.track, s = t.length * 0.72 - 15, w = t.place(s, t.sample(t.half, s) - 2.1); R.player.reset(w.x, w.z, w.heading + 0.16); R.player.steer = -0.32; R.ps = s; R.pd = t.sample(t.half, s) - 2.1; this.poses(1 / 60); }
-  swapCar(id: string, look: CarLook) { if (id === this.car.id) { this.car.setLook(look); return; } this.car.dispose(); this.car = new CarModel(id, look, true, this.race.route.mood.wet); this.car.dirt = 0.22; this.world.scene.add(this.car.root); this.poses(1 / 60); this.world.look.sharp(this.car.root); }
+  park() { const R = this.race, t = R.track, s = t.length * 0.72 - 15, w = t.place(s, t.sample(t.half, s) - 2.1); R.player.reset(w.x, w.z, w.heading + 0.16); R.seat(s, t.sample(t.half, s) - 2.1); R.player.steer = -0.32; R.ps = s; R.pd = t.sample(t.half, s) - 2.1; this.poses(1 / 60); }
+  private swaps = 0;
+  async swapCar(id: string, look: CarLook) { if (id === this.car.id) { this.car.setLook(look); return; } const turn = ++this.swaps; await loadHero(id); if (turn !== this.swaps) return; this.car.dispose(); this.car = new CarModel(id, look, true, this.race.route.mood.wet); this.car.dirt = 0.22; this.world.scene.add(this.car.root); this.poses(1 / 60); this.world.look.sharp(this.car.root); }
   showroom(dt: number, drag: { yaw: number; held: boolean }) {
     this.time += dt; this.yaw += (drag.yaw - this.yaw) * damp(dt, 0.1); const c = this.cam, p = this.car.root.position, a = this.race.player.heading - 2.42 + this.yaw + Math.sin(this.time * 0.09) * 0.14, wide = c.aspect > 1.2, d = wide ? 8.3 : 8.6, t = this.race.track, x = p.x + Math.cos(a) * d, z = p.z + Math.sin(a) * d, q = t.project(x, z, this.race.ps), y = Math.abs(q.d) < 9 ? t.sample(t.y, q.s) : this.world.ground.heightAt(x, z);
     c.position.set(x, Math.max(p.y + 1.35, y + 0.7), z); c.up.set(0, 1, 0); c.lookAt(p.x, p.y + (wide ? 0.30 : 1.5), p.z); c.fov = wide ? 33 : 52; c.updateProjectionMatrix(); c.updateMatrixWorld(); this.world.target.copy(p); this.vel.set(0, 0, 0); this.poses(dt); this.world.update(dt, this.time, this.vel); this.world.look.o.blur = 0; this.r.info.reset(); this.world.look.render();

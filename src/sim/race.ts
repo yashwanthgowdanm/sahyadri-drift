@@ -6,18 +6,19 @@ import { difficultyById, RIVALS, type DifficultyId } from '../data/race';
 import { routeById, type RouteDef } from '../data/routes';
 import { Heightfield } from '../world/heightfield';
 import { AiCar, speedPlan, type Obstacle } from './ai';
+import { Damage, type Panel } from './damage';
 import { DriftScore } from './drift';
+import { Props, type PropKind } from './props';
 import { Surface, type Feel } from './surface';
-import { DS, Track } from './track';
-import { Vehicle, type Controls } from './vehicle';
+import { Track } from './track';
+import { G, Vehicle, type Controls } from './vehicle';
 
 export interface RaceSetup { route: string; difficulty: DifficultyId; grid: number; car: string; tune: Tune; assist: boolean; cones: boolean; seed?: number }
-export interface Cone { s: number; d: number; x: number; y: number; z: number; hit: boolean; vx: number; vy: number; vz: number; rot: number }
-export interface Pose { x: number; y: number; z: number; heading: number; slopeF: number; slopeR: number }
+export interface Pose { x: number; y: number; z: number; heading: number; slopeF: number; slopeR: number; /** height off the road */ air?: number }
 export type RaceEvent =
   | { type: 'count'; n: number } | { type: 'go' } | { type: 'sector'; i: number; time: number } | { type: 'finish'; time: number; place: number }
   | { type: 'bank'; points: number; clean: boolean } | { type: 'lost'; points: number } | { type: 'link' } | { type: 'level'; mult: number }
-  | { type: 'wall'; force: number; side: number } | { type: 'bump'; force: number } | { type: 'cone' } | { type: 'reset' } | { type: 'place'; place: number; up: boolean }
+  | { type: 'wall'; force: number; side: number } | { type: 'bump'; force: number } | { type: 'prop'; kind: PropKind; force: number } | { type: 'land'; force: number; air: number } | { type: 'panel'; panel: Panel } | { type: 'reset' } | { type: 'place'; place: number; up: boolean }
   | { type: 'boostReady' } | { type: 'rivalFinish'; name: string };
 export interface Standing { name: string; short: string; car: CarSpec; player: boolean; time: number; estimated: boolean; number: number }
 
@@ -26,31 +27,34 @@ export const STEP = 1 / 120;
 export class Race {
   readonly route: RouteDef; readonly track: Track; readonly field: Heightfield; readonly surface: Surface;
   readonly edges: { left: Uint8Array; right: Uint8Array };
-  readonly player: Vehicle; readonly rivals: AiCar[] = []; readonly cones: Cone[] = []; readonly drift = new DriftScore();
+  readonly player: Vehicle; readonly rivals: AiCar[] = []; readonly props: Props; readonly damage: Damage; tow = 0; readonly drift = new DriftScore();
   readonly events: RaceEvent[] = [];
   phase: 'grid' | 'race' | 'done' = 'grid';
   clock = -4; time = 0; ps: number; pd: number; place = 1; feel: Feel = { grip: 1, wet: 0, kind: 'tarmac' };
   splits: number[] = []; finishTime = Infinity; standings: Standing[] = [];
   wallContact = 0; private tapT = 0; private lastCount = 9; private acc = 0; private bot: Float32Array; private boostWas = false; private rel = 0;
-  topSpeed = 0; walls = 0;
+  topSpeed = 0; walls = 0; airT = 0; bestAir = 0; private hh = [0, 0, 0, 0]; private obs: Obstacle[] = []; private obsAt = -999; private tick = 0; private bumpT = 0;
 
   constructor(readonly setup: RaceSetup) {
     this.route = routeById(setup.route); this.track = new Track(this.route); this.field = new Heightfield(this.track); this.edges = this.field.edges(); this.surface = new Surface(this.track);
-    const t = this.track, rand = rng(setup.seed ?? (Math.random() * 1e9) | 0), dif = difficultyById(setup.difficulty), n = clamp(Math.round(setup.grid), 1, 10);
+    this.props = new Props(this.track); const t = this.track, rand = rng(setup.seed ?? (Math.random() * 1e9) | 0), dif = difficultyById(setup.difficulty), n = clamp(Math.round(setup.grid), 1, 10);
     const slot = (i: number) => ({ s: t.startS - 4 - i * 6.2, d: (i % 2 ? 1 : -1) * 2.1 });
     const names = RIVALS.slice(); while (names.length > n - 1) names.splice((rand() * names.length) | 0, 1);
     names.sort((a, b) => b.nerve - a.nerve + (rand() - 0.5) * 0.9);
     const exotic = carById(setup.car).cls === 'exotic'; names.forEach((r0, i) => { const r = exotic ? { ...r0, car: r0.exotic } : r0, p = slot(i); this.rivals.push(new AiCar(r, t, dif, p.s, p.d, rand)); });
     const p = slot(n - 1); this.ps = p.s; this.pd = p.d; this.place = n;
-    const spec = carById(setup.car); this.player = new Vehicle(spec, setup.tune, setup.assist);
-    const w = t.place(p.s, p.d); this.player.reset(w.x, w.z, w.heading);
+    const spec = carById(setup.car); this.player = new Vehicle(spec, setup.tune, setup.assist); this.damage = new Damage(0.9, 2.05); this.props.dress(t.def.seed);
+    const w = t.place(p.s, p.d); this.player.reset(w.x, w.z, w.heading); this.seat(p.s, p.d);
     if (setup.cones) for (let s = t.startS + 260; s < t.finishS - 120; s += 260 + rand() * 240) {
       if (Math.abs(t.sample(t.kappa, s)) > 0.012 || t.sample(t.bridge, s) > 0) continue;
       const side = rand() < 0.5 ? -1 : 1, cnt = 4 + ((rand() * 3) | 0);
-      for (let k = 0; k < cnt; k++) { const ss = s + k * 3.4, half = t.sample(t.half, ss), d = side * (half - 0.4 - Math.min(k, cnt - 1 - k, 2) * 0.95), q = t.place(ss, d); this.cones.push({ s: ss, d, x: q.x, y: q.y, z: q.z, hit: false, vx: 0, vy: 0, vz: 0, rot: 0 }); }
+      for (let k = 0; k < cnt; k++) { const ss = s + k * 3.4, half = t.sample(t.half, ss); this.props.add('cone', ss, side * (half - 0.4 - Math.min(k, cnt - 1 - k, 2) * 0.95)); }
     }
     this.bot = speedPlan(t, t.lineKappa, spec.grip * t.def.grip * lerp(1, 0.82, t.def.mood.wet) * 0.8, spec.topSpeed, 6.5 * t.def.grip);
   }
+
+  /** Stand the car on its springs at a place on the road. */
+  seat(s: number, d: number) { const c = this.player.chassis; c.settle(c.a.map((f, i) => this.track.height(s + f, d + c.r[i]))); }
 
   get total() { return this.rivals.length + 1; }
   get progress() { const t = this.track; return clamp((this.ps - t.startS) / (t.finishS - t.startS)); }
@@ -77,17 +81,21 @@ export class Race {
 
     // the road under the car
     this.feel = this.surface.feel(this.ps, this.pd); if (this.feel.kind === 'gravel' && p.spec.offroad) this.feel.grip *= p.spec.offroad / 0.7;
-    const i = clamp(Math.round(this.ps / DS), 2, t.n - 3), road = t.sample(t.heading, this.ps), grade = t.sample(t.grade, this.ps), bank = t.bank(this.ps);
+    const road = t.sample(t.heading, this.ps), grade = t.sample(t.grade, this.ps), bank = t.bank(this.ps);
     this.rel = wrapAngle(p.heading - road);
-    const crest = clamp(1 + (p.speed ** 2 * (t.grade[i + 2] - t.grade[i - 2])) / (4 * DS * 9.81), 0.72, 1.25); // light over a crest, heavy in a dip
-    p.step(dt, { ...c, boost: boosting }, { grip: this.feel.grip * crest, grade: grade * Math.cos(this.rel) - bank * Math.sin(this.rel), cross: (-grade * Math.sin(this.rel) - bank * Math.cos(this.rel)) * 0.6, rough: this.feel.kind === 'gravel' ? 1 : 0 });
+    // slipstream: a hole in the air behind every car
+    let tow = 0; for (const o of this.rivals) { const g = o.s - this.ps, l = Math.abs(o.d - this.pd); if (g > 3 && g < 34 && l < 1.9) tow = Math.max(tow, (1 - (g - 3) / 31) * (1 - l / 1.9) * clamp(p.vx / 22)); } this.tow += (tow - this.tow) * dt * 5;
+    // road height under each wheel
+    const cr = Math.cos(this.rel), sr = Math.sin(this.rel), ch = p.chassis, kk = 1 / Math.max(0.5, 1 - this.pd * t.sample(t.kappa, this.ps)); const h = this.hh; for (let w = 0; w < 4; w++) { const f = ch.a[w], g = ch.r[w]; h[w] = t.height(this.ps + (f * cr - g * sr) * kk, this.pd + f * sr + g * cr); if (this.feel.kind !== 'tarmac') h[w] += (this.feel.kind === 'rumble' ? 0.012 * Math.sin(this.ps * 9 + w) : 0.014 * (Math.sin(this.ps * 2.3 + w * 2) + Math.sin(this.ps * 3.7 + w))); }
+    p.step(dt, { ...c, boost: boosting }, { h, tow: this.tow, wet: this.feel.wet, grip: this.feel.grip, grade: grade * Math.cos(this.rel) - bank * Math.sin(this.rel), cross: (-grade * Math.sin(this.rel) - bank * Math.cos(this.rel)) * 0.6, rough: this.feel.kind === 'gravel' ? 1 : 0 });
     const q = t.project(p.x, p.z, this.ps); this.ps = q.s; this.pd = q.d;
     this.topSpeed = Math.max(this.topSpeed, p.speed);
+    if (ch.landing > 0.9) { this.events.push({ type: 'land', force: ch.landing, air: this.airT }); } if (ch.landing) ch.landing = 0; if (ch.air > 0) this.airT = ch.air; this.bestAir = Math.max(this.bestAir, ch.air);
     this.walls_(dt);
 
     // rivals
     const list = [{ s: this.ps, d: this.pd, v: p.vx }, ...this.rivals.map((r) => ({ s: r.s, d: r.d, v: r.v }))];
-    const cones: Obstacle[] = this.cones.filter((k) => !k.hit);
+    if (this.ps - this.obsAt > 20 || !this.obs.length) { this.obsAt = this.ps; this.obs = this.props.list.filter((k) => k.state !== 1 && Math.abs(k.d) < t.sample(t.half, k.s) && k.s > this.ps - 400); } const cones: Obstacle[] = this.obs;
     this.rivals.forEach((r, k) => {
       if (r.finished < Infinity && r.s > t.finishS + 30 + k * 7) { r.v = Math.max(0, r.v - 7 * dt); r.s += r.v * dt; r.slide *= 0.98; return; }
       r.update(dt, this.time || this.clock, this.ps, list.filter((_, j) => j !== k + 1), cones);
@@ -96,11 +104,12 @@ export class Race {
     });
     this.contacts(dt);
 
-    // cones
-    for (const k of this.cones) {
-      if (!k.hit) { if (Math.abs(k.s - this.ps) < 6 && Math.hypot(k.x - p.x, k.z - p.z) < 1.35) { k.hit = true; const C = Math.cos(p.heading), S = Math.sin(p.heading); k.vx = (C * p.vx - S * p.vy) * 0.9 + (k.x - p.x) * 2; k.vz = (S * p.vx + C * p.vy) * 0.9 + (k.z - p.z) * 2; k.vy = 2.5 + p.speed * 0.13; p.vx *= 0.985; this.events.push({ type: 'cone' }); const l = this.drift.tap(false).lost; if (l) this.events.push({ type: 'lost', points: l }); } }
-      else if (k.vx || k.vz) { k.vy -= 9.8 * dt; k.x += k.vx * dt; k.y += k.vy * dt; k.z += k.vz * dt; k.rot += dt * 9; const g = t.sample(t.y, k.s); if (k.y < g && k.vy < 0) { k.y = g; k.vy *= -0.4; k.vx *= 0.6; k.vz *= 0.6; if (Math.hypot(k.vx, k.vz) < 0.6) k.vx = k.vz = 0; } }
-    }
+    // whatever stands by the road
+    { const C = Math.cos(p.heading), S = Math.sin(p.heading), q = this.props.strike({ x: p.x, z: p.z, y: p.chassis.y, heading: p.heading, vx: C * p.vx - S * p.vy, vz: S * p.vx + C * p.vy, half: 0.9, long: 2.05, mass: p.spec.mass }, this.ps);
+      if (q.loss) { const f = clamp(1 - q.loss / Math.max(4, p.speed), 0.9, 1); p.vx *= f; p.vy *= f; } if (q.fresh && q.kind) { this.events.push({ type: 'prop', kind: q.kind, force: p.speed }); const l = this.drift.tap(false).lost; if (l) this.events.push({ type: 'lost', points: l }); }
+      this.rivals.forEach((r, k) => { if ((this.tick + k) % 3) return; const near = this.props.near(r.s); if (!near.length && !this.props.moving.size) return; const w = t.place(r.s, r.d), a = t.sample(t.heading, r.s); this.props.strike({ x: w.x, z: w.z, y: w.y, heading: r.heading, vx: Math.cos(a) * r.v, vz: Math.sin(a) * r.v, half: 0.9, long: 2.05, mass: r.spec.mass }, r.s); }); this.tick++; this.props.step(dt); }
+    // rivals hop over the crests too
+    for (const r of this.rivals) { const g = t.height(r.s, r.d), vg = (g - r.ground) / dt; if (r.ground > -1e8) { if (r.air > 0) { r.rise -= G * dt; r.air += (r.rise - vg) * dt; if (r.air <= 0) { r.air = 0; r.rise = vg; } } else { if (vg < r.rise - G * dt * 1.15) { r.rise -= G * dt; r.air = Math.max(0, (r.rise - vg) * dt); } else r.rise = vg; } } r.ground = g; }
 
     if (this.phase === 'race') {
       const edge = (this.pd > 0 ? t.sample(t.limitR, this.ps) - this.pd : t.sample(t.limitL, this.ps) + this.pd) < 1.9;
@@ -140,7 +149,7 @@ export class Race {
         p.impulse(-nx * side * vn * 1.14 - Math.cos(road) * Math.sign(along) * rub, -nz * side * vn * 1.14 - Math.sin(road) * Math.sign(along) * rub);
         if (vn > 0.6) p.yaw = p.yaw * 0.6 - wrapAngle(p.heading - road) * clamp(vn * 0.25, 0, 1.4);
         this.wallContact = 1;
-        if (vn > 0.9 && !this.tapT) { this.tapT = 0.35; this.walls++; this.events.push({ type: 'wall', force: vn, side }); const l = this.drift.tap(vn > 5).lost; if (l) this.events.push({ type: 'lost', points: l }); }
+        if (vn > 0.9 && !this.tapT) { this.knock(side * 0.9 * Math.cos(this.rel) + 0, Math.sin(this.rel) * side > 0.05 ? 2.0 : Math.sin(this.rel) * side < -0.05 ? -2.0 : 0.3, vn * 0.9 + Math.abs(along) * 0.05, side * Math.cos(this.rel), side * Math.sin(this.rel)); this.tapT = 0.35; this.walls++; this.events.push({ type: 'wall', force: vn, side }); const l = this.drift.tap(vn > 5).lost; if (l) this.events.push({ type: 'lost', points: l }); }
       }
     }
     // ends of the road
@@ -149,8 +158,9 @@ export class Race {
 
   private contacts(dt: number) {
     const p = this.player, t = this.track, C = Math.cos(p.heading), S = Math.sin(p.heading);
+    this.bumpT = Math.max(0, this.bumpT - dt);
     for (const r of this.rivals) {
-      if (Math.abs(r.s - this.ps) > 7) continue;
+      if (Math.abs(r.s - this.ps) > 7 || Math.abs(r.air - p.chassis.air) > 1) continue;
       const w = t.place(r.s, r.d), h = r.heading, c = Math.cos(h), s = Math.sin(h);
       for (const a of [1.25, 0, -1.25]) for (const b of [1.25, 0, -1.25]) {
         const ax = p.x + C * a, az = p.z + S * a, bx = w.x + c * b, bz = w.z + s * b, dx = ax - bx, dz = az - bz, q = Math.hypot(dx, dz), R = 1.84;
@@ -159,7 +169,7 @@ export class Race {
         const road = t.sample(t.heading, r.s), along = nx * Math.cos(road) + nz * Math.sin(road), side = -nx * Math.sin(road) + nz * Math.cos(road);
         r.d -= side * pen * 0.45; r.s -= along * pen * 0.45;
         const rvx = C * p.vx - S * p.vy - (Math.cos(road) * r.v - Math.sin(road) * r.lat), rvz = S * p.vx + C * p.vy - (Math.sin(road) * r.v + Math.cos(road) * r.lat), vn = rvx * nx + rvz * nz;
-        if (vn < 0) { const j = -vn * 0.62; p.impulse(nx * j, nz * j, (C * nz - S * nx) * a * j * 0.05); r.v = Math.max(0, r.v - along * j * 0.8); r.lat -= side * j; r.spin += clamp(side * b * j * 0.02, -0.25, 0.25); if (j > 0.7) this.events.push({ type: 'bump', force: j }); }
+        if (vn < 0) { const j = -vn * 0.62; p.impulse(nx * j, nz * j, (C * nz - S * nx) * a * j * 0.05); r.v = Math.max(0, r.v - along * j * 0.8); r.lat -= side * j; r.spin += clamp(side * b * j * 0.02, -0.25, 0.25); if (j > 0.7) { this.events.push({ type: 'bump', force: j }); if (!this.bumpT) { this.bumpT = 0.3; const mx = (ax + bx) / 2 - p.x, mz = (az + bz) / 2 - p.z; this.knock(-mx * S + mz * C, mx * C + mz * S, j * 1.5, -(-nx * S + nz * C), -(nx * C + nz * S)); } } }
       }
     }
     for (let i = 0; i < this.rivals.length; i++) for (let j = i + 1; j < this.rivals.length; j++) {
@@ -168,9 +178,11 @@ export class Race {
     }
   }
 
+  private knock(right: number, ahead: number, force: number, nr: number, na: number) { const off = this.damage.hit(right, ahead, force, nr, na); if (off) { if (off === 'wing') this.player.wing = 0; this.events.push({ type: 'panel', panel: off }); } }
+
   /** Put the car back in the middle of the road, rolling. Costs the chain and a little time. */
   reset() {
-    if (this.phase !== 'race') return; const t = this.track, s = clamp(this.ps - 4, 10, t.length - 20), w = t.place(s, 0); this.player.reset(w.x, w.z, w.heading, 6); this.ps = s; this.pd = 0; this.drift.drop(); this.events.push({ type: 'reset' });
+    if (this.phase !== 'race') return; const t = this.track, s = clamp(this.ps - 4, 10, t.length - 20), w = t.place(s, 0); this.player.reset(w.x, w.z, w.heading, 6); this.seat(s, 0); this.ps = s; this.pd = 0; this.drift.drop(); this.events.push({ type: 'reset' });
   }
 
   /** A simple driver for the player's car: used by the tests, the attract mode and after the flag. */
@@ -185,9 +197,9 @@ export class Race {
   }
 
   playerPose(): Pose { return this.pose(this.player.x, this.player.z, this.ps, this.pd, this.player.heading); }
-  rivalPose(r: AiCar): Pose { const w = this.track.place(r.s, r.d); return this.pose(w.x, w.z, r.s, r.d, r.heading); }
+  rivalPose(r: AiCar): Pose { const w = this.track.place(r.s, r.d); return { ...this.pose(w.x, w.z, r.s, r.d, r.heading), air: r.air }; }
   private pose(x: number, z: number, s: number, d: number, heading: number): Pose {
     const t = this.track, rel = wrapAngle(heading - t.sample(t.heading, s)), g = t.sample(t.grade, s), b = t.bank(s);
-    return { x, y: t.sample(t.y, s) - b * d, z, heading, slopeF: g * Math.cos(rel) - b * Math.sin(rel), slopeR: -g * Math.sin(rel) - b * Math.cos(rel) };
+    return { x, y: t.height(s, d), z, heading, slopeF: g * Math.cos(rel) - b * Math.sin(rel), slopeR: -g * Math.sin(rel) - b * Math.cos(rel) };
   }
 }

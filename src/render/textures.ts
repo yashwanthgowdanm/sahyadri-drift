@@ -1,6 +1,8 @@
-// TEXTURES: every surface in the game is computed on the graphics card at start-up, so nothing is downloaded.
+// TEXTURES: surfaces modelled and photographed in Blender (tools/blender/textures.py). On Low, and while anything is missing,
+// the graphics card computes simpler ones itself, so nothing has to be downloaded.
 // Each material is a pair: map = colour + height (alpha), nrm = normal xy, roughness, cavity shade.
 import * as THREE from 'three';
+import { asset } from '../core/pak';
 import { lit, mode } from './lite';
 
 const NOISE = /* glsl */ `
@@ -48,6 +50,15 @@ export function blit(r: THREE.WebGLRenderer, mat: THREE.Material, to: THREE.WebG
 }
 
 const cache = new Map<string, Surf>();
+const picture = (path: string) => new THREE.TextureLoader().loadAsync(asset(path)).then((t) => { t.colorSpace = THREE.NoColorSpace; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; return t; });
+/** Real size of each baked tile in metres and how bright it should sit in the scene. */
+const GAIN: Record<string, number> = { asphalt: 1.25, soil: 1, litter: 1.2, grass: 1.05, laterite: 1, basalt: 1.35, masonry: 1.15, plaster: 1, tiles: 1.05, bark: 1.1 };
+/** Fetches the baked surfaces and repacks them to the layout every shader here expects. */
+export async function loadSurfaces(r: THREE.WebGLRenderer, names = Object.keys(GAIN)) {
+  if (mode.lite) return; await Promise.all(names.map(async (n) => { if (cache.has(n + false)) return; let c: THREE.Texture, d: THREE.Texture; try { [c, d] = await Promise.all([picture(`tex/${n}_c.webp`), picture(`tex/${n}_d.webp`)]); } catch { return; }
+    const make = (body: string) => { const t = new THREE.WebGLRenderTarget(1024, 1024, { type: THREE.UnsignedByteType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false }); t.texture.wrapS = t.texture.wrapT = THREE.RepeatWrapping; t.texture.anisotropy = Math.min(12, r.capabilities.getMaxAnisotropy()); const m = new THREE.ShaderMaterial({ uniforms: { tC: { value: c }, tD: { value: d }, g: { value: Math.sqrt(GAIN[n]) } }, vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: `precision highp float; varying vec2 vUv; uniform sampler2D tC, tD; uniform float g; void main(){ vec3 a = texture2D(tD, vec2(clamp(vUv.x, .0005, .9995) * .5, vUv.y)).rgb, b = texture2D(tD, vec2(.5 + clamp(vUv.x, .0005, .9995) * .5, vUv.y)).rgb; ${body} }`, depthTest: false, depthWrite: false }); blit(r, m, t); m.dispose(); return t.texture; };
+    cache.set(n + false, { map: make('gl_FragColor = vec4(min(texture2D(tC, vUv).rgb * g, vec3(1.)), a.b);'), nrm: make('gl_FragColor = vec4(a.rg, b.r, b.g);') }); c.dispose(); d.dispose(); }));
+}
 export function surf(r: THREE.WebGLRenderer, name: string, size = 1024): Surf {
   const key = name + mode.lite; const hit = cache.get(key); if (hit) return hit;
   const q = RECIPES[name], make = (pass: string) => {
@@ -80,18 +91,19 @@ function makeProp(s: Surf, o: { metres?: number; tint?: string; rough?: number; 
   const k = (1 / (o.metres ?? 2)).toFixed(4), b = (o.bump ?? 1).toFixed(2), loc = !!o.local;
   m.onBeforeCompile = (sh) => {
     sh.uniforms.tM = { value: s.map }; sh.uniforms.tN = { value: s.nrm };
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp, vWn;').replace('#include <project_vertex>', `#include <project_vertex>
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float occ; varying float vOcc; varying vec3 vWp, vWn;').replace('#include <project_vertex>', `#include <project_vertex>
+ vOcc = occ;
       { vec4 wp = vec4(transformed, 1.); vec3 wn = objectNormal;
       #ifdef USE_INSTANCING
         ${loc ? 'wp.xyz *= vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz)); wp.xyz += instanceMatrix[3].xyz * .37;' : 'wp = instanceMatrix * wp; wn = mat3(instanceMatrix) * wn;'}
       #endif
       ${loc ? '' : 'wp = modelMatrix * wp; wn = mat3(modelMatrix) * wn;'} vWp = wp.xyz; vWn = normalize(wn); }`);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vWp, vWn; uniform sampler2D tM, tN; ${loc ? 'uniform mat3 normalMatrix;' : ''} ${SURF_GLSL} vec3 pW; vec4 pN;
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying float vOcc; varying vec3 vWp, vWn; uniform sampler2D tM, tN; ${loc ? 'uniform mat3 normalMatrix;' : ''} ${SURF_GLSL} vec3 pW; vec4 pN;
       vec4 tri(sampler2D t){ vec3 q = vWp * ${k}; ${mode.lite ? 'vec3 a = abs(vWn); return texture2D(t, a.y > max(a.x, a.z) ? q.xz : a.x > a.z ? q.zy : q.xy);' : ''} return texture2D(t, q.zy) * pW.x + texture2D(t, q.xz) * pW.y + texture2D(t, q.xy) * pW.z; }`)
       .replace('#include <map_fragment>', `pW = pow(abs(normalize(vWn)), vec3(6.)); pW /= pW.x + pW.y + pW.z; { vec4 c = sq(tri(tM)); diffuseColor.rgb *= c.rgb * mix(.78, 1.16, sN(vWp.xz * .35 + vWp.y * .21)); pN = ${mode.lite ? 'vec4(.5, .5, 1., .5 + .5 * c.a)' : 'tri(tN)'}; }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * pN.b;')
       .replace(mode.lite ? '#none' : '#include <normal_fragment_maps>', `{ vec3 q = vWp * ${k}; vec2 a = texture2D(tN, q.zy).xy * 2. - 1., b = texture2D(tN, q.xz).xy * 2. - 1., c = texture2D(tN, q.xy).xy * 2. - 1.; vec3 wn = normalize(vWn), off = vec3(0., a.y, a.x) * pW.x + vec3(b.x, 0., b.y) * pW.y + vec3(c.xy, 0.) * pW.z; vec3 r = normalize(wn + off * ${b}); normal = ${loc ? 'normalize(normal + normalMatrix * (r - wn))' : 'normalize((viewMatrix * vec4(r, 0.)).xyz) * (gl_FrontFacing ? 1. : -1.)'}; }`)
-      .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= mix(.55, 1., pN.a);');
+      .replace('#include <aomap_fragment>', '{ float a = 1. - clamp(vOcc, 0., 1.); reflectedLight.indirectDiffuse *= mix(.5, 1., pN.a) * (a * a * .6 + a * .4); reflectedLight.directDiffuse *= .6 + .4 * smoothstep(0., .35, a);\n#if defined(STANDARD)\n reflectedLight.indirectSpecular *= a * mix(.4, 1., pN.a);\n#endif\n }');
   };
   m.customProgramCacheKey = () => 'prop' + k + b + loc + mode.lite; return m;
 }

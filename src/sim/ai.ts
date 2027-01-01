@@ -22,7 +22,7 @@ export class AiCar {
   slide = 0;              // visible drift angle
   spin = 0;               // leftover rotation after a hit
   braking = false; throttle = 0; wobble = 0;
-  finished = Infinity; slideT = 0;
+  finished = Infinity; slideT = 0; air = 0; rise = 0; ground = -1e9;
   readonly spec: CarSpec;
   private plan: Float32Array; private lane: number; private react: number; private phase: number; private nextSlip: number;
   private pass: { d: number; t: number } | null = null;

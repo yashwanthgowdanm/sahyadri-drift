@@ -7,6 +7,14 @@ import { woodsAt } from './ground';
 import { DS } from '../sim/track';
 import { lit, mode } from '../render/lite';
 import { blit } from '../render/textures';
+import { asset, loadPak, pakGeo, type PakPart } from '../core/pak';
+
+// ---------- leaves and trees modelled in Blender (tools/blender/flora.py). Low keeps the light trees below but wears the new leaves.
+const flora: { leaves: THREE.Texture | null; bumps: THREE.Texture | null; trees: Map<string, THREE.BufferGeometry> } = { leaves: null, bumps: null, trees: new Map() };
+export async function loadFlora() {
+  const pic = async (f: string, srgb: boolean) => { const t = await new THREE.TextureLoader().loadAsync(asset('flora/' + f)); t.flipY = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = mode.lite ? 2 : 8; t.needsUpdate = true; return t; };
+  try { flora.leaves ??= await pic('leaves_c.webp', true); if (mode.lite) return; flora.bumps ??= await pic('leaves_n.webp', false); if (flora.trees.size) return; const k = await loadPak<{ trees: Record<string, PakPart> }>('flora/trees.pak'); for (const n in k.head.trees) { const g = pakGeo(k, k.head.trees[n]), c = g.attributes.shade.count, col = new Float32Array(c * 3), sw = new Float32Array(c); for (let i = 0; i < c; i++) { col.fill(g.attributes.shade.getX(i) * 1.15, i * 3, i * 3 + 3); sw[i] = g.attributes.col.getX(i) * 2; } for (const a of ['shade', 'col', 'sur']) g.deleteAttribute(a); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('sway', new THREE.BufferAttribute(sw, 1)); g.computeBoundingBox(); g.userData.shared = true; flora.trees.set(n, g); } } catch { /* the drawn leaves and light trees stand in */ }
+}
 
 // ---------- leaf pictures, drawn once on a canvas. Atlas 4 x 2 tiles of 256 px
 const T = 256;
@@ -76,8 +84,8 @@ function tuft(tile: number, w: number, h: number, cards: number) { const P = new
 // ---------- material
 const WIND = { value: new THREE.Vector4(0, 1, 0, 0) }; // time, strength
 function leafMaterial(tex: THREE.Texture, wet: number, o: { fadeIn?: number; fadeOut?: [number, number]; key: string }) {
-  const m = lit({ map: tex, vertexColors: true, alphaTest: 0.42, side: THREE.DoubleSide, roughness: lerp(0.72, 0.42, wet) });
-  const U = { uWind: WIND, uSunV: { value: new THREE.Vector3(0, 1, 0) }, uSunC: { value: new THREE.Color(0, 0, 0) } }; m.userData.U = U;
+  const bumps = !mode.lite && flora.leaves === tex ? flora.bumps : null, m = lit({ map: tex, vertexColors: true, alphaTest: 0.42, side: THREE.DoubleSide, roughness: lerp(0.72, 0.42, wet) });
+  const U = { uWind: WIND, uSunV: { value: new THREE.Vector3(0, 1, 0) }, uSunC: { value: new THREE.Color(0, 0, 0) }, tBump: { value: bumps } }; m.userData.U = U;
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, U);
     const sway = `{ vec4 o = vec4(0., 0., 0., 1.);
@@ -87,9 +95,9 @@ function leafMaterial(tex: THREE.Texture, wet: number, o: { fadeIn?: number; fad
       float t = uWind.x, k = sway * uWind.y; transformed.xz += vec2(sin(t * 1.1 + o.x * .13 + position.y * .2), cos(t * .9 + o.z * .11)) * k * .09 + vec2(sin(t * 3.7 + position.x * 1.7 + o.z), cos(t * 4.1 + position.z * 1.9 + o.x)) * k * .028;
       ${o.fadeOut ? `float q = distance(o.xz, cameraPosition.xz); transformed *= 1. - smoothstep(${o.fadeOut[0].toFixed(1)}, ${o.fadeOut[1].toFixed(1)}, q);` : ''} }`;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float sway; uniform vec4 uWind; varying vec3 vWp;').replace('#include <begin_vertex>', '#include <begin_vertex>\n' + sway).replace('#include <project_vertex>', `#include <project_vertex>\n { vec4 q = vec4(transformed, 1.);\n#ifdef USE_INSTANCING\n q = instanceMatrix * q;\n#endif\n vWp = (modelMatrix * q).xyz; }`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp; uniform vec3 uSunV, uSunC; float gBark;')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp; uniform vec3 uSunV, uSunC; uniform sampler2D tBump; float gBark;')
       .replace('#include <map_fragment>', `gBark = step(vMapUv.x, -.5); vec4 tx = texture2D(map, vMapUv); if (gBark > .5) { vec3 q = vWp * vec3(9., 2.2, 9.); float b = fract(sin(dot(floor(q), vec3(12.99, 78.2, 37.7))) * 43758.5); b = mix(.5, b, .45) + .18 * sin(vWp.y * 1.3 + vWp.x * 3.); tx = vec4(mix(vec3(.050,.042,.032), vec3(.165,.142,.112), clamp(b, 0., 1.)), 1.); } tx.a *= 1. + .35 * smoothstep(20., 70., length(vWp - cameraPosition)); diffuseColor *= tx;`)
-      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(vNormal); nonPerturbedNormal = normal;')   // both faces of a leaf take the light of the crown
+      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(vNormal);' + (bumps ? ` if (gBark < .5) { vec3 b = texture2D(tBump, vMapUv).xyz; vec2 k = b.xy * 2. - 1.; vec3 dx = dFdx(vViewPosition), dy = dFdy(vViewPosition); vec2 ux = dFdx(vMapUv), uy = dFdy(vMapUv); float det = ux.x * uy.y - ux.y * uy.x; vec3 Ta = normalize((dx * uy.y - dy * ux.y) * sign(det) + 1e-6), Bi = normalize((dy * ux.x - dx * uy.x) * sign(det) + 1e-6); normal = normalize(normal - (Ta * k.x - Bi * k.y) * .75); diffuseColor.rgb *= mix(.72, 1.08, b.z); }` : '') + ' nonPerturbedNormal = normal;')   // both faces of a leaf take the light of the crown
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
        { vec3 V = normalize(vWp - cameraPosition); float thru = ${mode.lite ? '.55 *' : ''} pow(max(dot(V, uSunV), 0.), 4.) * (1. - gBark); float sh = ${mode.lite ? '.45' : '1.'};
        #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0 && ${mode.lite ? 0 : 1} == 1
@@ -97,7 +105,7 @@ function leafMaterial(tex: THREE.Texture, wet: number, o: { fadeIn?: number; fad
        #endif
        reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.15, 1.25, .55) * uSunC * thru * sh * .5; }`);
   };
-  m.customProgramCacheKey = () => 'leaf' + o.key + mode.lite; return m;
+  m.customProgramCacheKey = () => 'leaf' + o.key + mode.lite + !!bumps; return m;
 }
 
 interface Item { kind: number; x: number; y: number; z: number; r: number; s: number; tint: number }
@@ -108,8 +116,8 @@ export class Plants {
   readonly count: { trees: number; small: number } = { trees: 0, small: 0 };
   private CELL = 40; private key = (x: number, z: number) => (Math.floor(x / this.CELL) + 2048) * 4096 + Math.floor(z / this.CELL) + 2048;
 
-  constructor(r: THREE.WebGLRenderer, hf: Heightfield, heightAt: (x: number, z: number) => number, blocked: (x: number, z: number, r: number) => boolean, readonly q: { trees: number; grass: number; lod: number; grassDist: number }) {
-    const t = hf.track, d = t.def, R = rng(d.seed * 7 + 1), wet = d.mood.wet, tex = leafAtlas();
+  constructor(r: THREE.WebGLRenderer, hf: Heightfield, heightAt: (x: number, z: number) => number, blocked: (x: number, z: number, r: number) => boolean, readonly q: { trees: number; grass: number; lod: number; grassDist: number; lush?: boolean }) {
+    const t = hf.track, d = t.def, R = rng(d.seed * 7 + 1), wet = d.mood.wet, tex = flora.leaves ?? leafAtlas(), fancy = !mode.lite && flora.trees.size > 0;
     const slope = (x: number, z: number, y: number) => Math.hypot(heightAt(x + 1.5, z) - y, heightAt(x, z + 1.5) - y) / 1.5;
     const put = (m: Map<number, Item[]>, it: Item) => { const k = this.key(it.x, it.z), l = m.get(k); l ? l.push(it) : m.set(k, [it]); };
     // trees: candidates along the road, denser close by, kept where woods want to grow
@@ -138,8 +146,8 @@ export class Plants {
       put(this.small, { kind, x: p.x, y: y - 0.04, z: p.z, r: R() * TAU, s: (0.65 + R() * 0.7) * (kind === 2 ? 1 : lerp(0.75, 1.25, smoothstep(1, 5, over))), tint: R() }); this.count.small++;
     }
     const mat = leafMaterial(tex, wet, { key: 'near' }), gm = leafMaterial(tex, wet, { key: 'small' + q.grassDist, fadeOut: [q.grassDist * 0.62, q.grassDist * 0.98] }); this.mats.push(mat, gm);
-    const geos = KINDS.map(make);
-    geos.forEach((g) => { const m = new THREE.InstancedMesh(g, mat, 110); m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(110 * 3).fill(1), 3); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.count = 0; this.near.push(m); this.group.add(m); });
+    const geos = KINDS.map((k) => (fancy ? flora.trees.get(k)! : make(k))), light = fancy ? KINDS.map((k) => flora.trees.get(k + '_lo')!) : [];
+    [...(q.lush || !fancy ? geos : light), ...(q.lush ? light : [])].forEach((g) => { const m = new THREE.InstancedMesh(g, mat, 110); m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(110 * 3).fill(1), 3); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.count = 0; this.near.push(m); this.group.add(m); });
     const sg = [tuft(4, 1.15, 0.72, 3), tuft(5, 1.5, 0.95, 3), bush(0, 15, 1.5, 1.35)], cap = [Math.round(9000 * q.grass) + 200, 2200, 1200];
     sg.forEach((g, k) => { const m = new THREE.InstancedMesh(g, gm, cap[k]); m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap[k] * 3).fill(1), 3); m.receiveShadow = true; m.castShadow = k === 2; m.frustumCulled = false; m.count = 0; this.tufts.push(m); this.group.add(m); });
     this.far(r, geos, tex, wet);
@@ -173,7 +181,7 @@ export class Plants {
     const fill = (src: Map<number, Item[]>, out: THREE.InstancedMesh[], R: number) => {
       const n = out.map(() => 0), c = Math.ceil(R / this.CELL), i0 = Math.floor(cam.x / this.CELL), j0 = Math.floor(cam.z / this.CELL);
       for (let ring = 0; ring <= c; ring++) for (let i = -ring; i <= ring; i++) for (let j = -ring; j <= ring; j++) { if (Math.max(Math.abs(i), Math.abs(j)) !== ring) continue; const l = src.get((i0 + i + 2048) * 4096 + j0 + j + 2048); if (!l) continue;
-        for (const it of l) { if ((it.x - cam.x) ** 2 + (it.z - cam.z) ** 2 > R * R) continue; const m = out[it.kind]; if (n[it.kind] >= m.instanceMatrix.count) continue; this.M.makeRotationY(it.r).scale(V(it.s, it.s, it.s)).setPosition(it.x, it.y, it.z); m.setMatrixAt(n[it.kind], this.M); m.setColorAt(n[it.kind]++, this.tint(it)); } }
+        for (const it of l) { const d2 = (it.x - cam.x) ** 2 + (it.z - cam.z) ** 2; if (d2 > R * R) continue; const q = it.kind + (out.length > 8 && d2 > R * R * 0.16 ? 8 : 0), m = out[q]; if (n[q] >= m.instanceMatrix.count) continue; this.M.makeRotationY(it.r).scale(V(it.s, it.s, it.s)).setPosition(it.x, it.y, it.z); m.setMatrixAt(n[q], this.M); m.setColorAt(n[q]++, this.tint(it)); } }
       out.forEach((m, k) => { m.count = n[k]; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; });
     };
     fill(this.trees, this.near, this.q.lod + 3); fill(this.small, this.tufts, this.q.grassDist);
