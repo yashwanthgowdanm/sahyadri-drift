@@ -21,7 +21,9 @@ export class LiteLook {
     this.sky = new THREE.HemisphereLight(Z.lerp(H, 0.6).multiplyScalar(m.light), new THREE.Color(m.ground), Math.PI * 0.95); if (night) { this.sky.color.set('#4a6aa0'); this.sky.groundColor.set('#1a1e24'); this.sky.intensity = 0.62; this.fog.color.set('#141d2c'); } scene.add(this.sky); scene.environmentIntensity = 0.55; r.toneMappingExposure = m.exposure * 1.06; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
   }
   sharp() {} size() {}
-  render() { const r = this.r; this.fog.density = 0.0010 + this.o.fog * 0.95; r.toneMapping = THREE.CustomToneMapping; r.setRenderTarget(null); r.render(this.scene, this.cam); r.toneMapping = THREE.NoToneMapping; }
+  private n = 0;
+  render() { const r = this.r; r.shadowMap.autoUpdate = false; r.shadowMap.needsUpdate = this.n++ % 2 === 0 || this.n < 4;   // the shadow picture every other frame is enough here
+    this.fog.density = 0.0010 + this.o.fog * 0.95; r.toneMapping = THREE.CustomToneMapping; r.setRenderTarget(null); r.render(this.scene, this.cam); r.toneMapping = THREE.NoToneMapping; }
   check() { return { say: ['not measured on Low'] }; }
-  dispose() { this.scene.fog = null; this.scene.remove(this.sky); this.sky.dispose(); }
+  dispose() { this.r.shadowMap.autoUpdate = true; this.scene.fog = null; this.scene.remove(this.sky); this.sky.dispose(); }
 }
