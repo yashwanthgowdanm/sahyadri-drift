@@ -45,8 +45,8 @@ def cars(ids):
         if low('glass') or near('glass'): P['glass'] = joined(low('glass') or [coarse(near('glass'), 200)])
         for m in ('lens', 'lensR'):
             if near(m): P[m] = coarse(near(m), 120)
-        w = []; 
-        for n, c in (('tyre', 420), ('rim', 620), ('disc', 110)):
+        w = [(*[d[f'lo@tyre|{q}'] for q in 'pnia'], np.tile(solid('rubber'), (len(d['lo@tyre|p']), 1)))]
+        for n, c in (('rim', 900), ('disc', 110)):
             for (q, m), L in G.items():
                 if q == n: V, N, T, A, C = coarse(L, c if m in ('solid', 'rim') else 60); w.append((V, N, T, A, C if C is not None else np.tile(np.array([0, 0, 0, 0, 0, 0, 1, 0], F), (len(V), 1))))
         P['wheel'] = joined(w); lo.head['cars'][id] = dict(meta=meta, parts={m: lo.part(*x) for m, x in P.items()}); print(id, f'hi {sum(len(x[2]) for L in G.values() for x in L)} tris {a >> 10}/{b >> 10} kB', 'lo', {m: len(x[2]) for m, x in P.items()}, flush=True)

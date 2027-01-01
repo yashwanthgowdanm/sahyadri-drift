@@ -83,8 +83,8 @@ def build(id, c):
     def S(node, m, n): P.put(node, 'paint', skinOnly(m - midS, int(n * .74))); P.put(node, 'liner', skinOnly(m ^ midS, int(n * .22)))
     # the distant version: one closed skin, glass as solid panes
     far = solidify(solid, lo, hi, .03, 2)
-    def outerOnly(m, n): V, N, T = simplify(arrays(m), n, agg=7); c = V[T].mean(1).astype(np.float64); d = solid(*c.T); r = np.minimum(*[np.hypot(c[:, 1] - cy, c[:, 2] - A) for A in c0['ax']]); return pick((V, N, T[(d > -.02) | (r < arch + .02)]))
-    c0 = c; P.put('lo', 'paint', outerOnly(sub(far, *wells, *panesM), 3600)); [P.put('lo', 'glass', (lambda m: simplify(pick((m[0], m[1], m[2][solid(*m[0][m[2]].mean(1).astype(np.float64).T) > -.006])), 60, agg=8))(arrays(far ^ p))) for p in panesM]
+    def outerOnly(m, n): V, N, T = simplify(arrays(m), n, agg=3); q = np.abs(solid(*V.T.astype(np.float64))) < .006; N = N.copy(); N[q] = grad(solid, V[q].astype(np.float64), .012); c = V[T].mean(1).astype(np.float64); d = solid(*c.T); r = np.minimum(*[np.hypot(c[:, 1] - cy, c[:, 2] - A) for A in c0['ax']]); return pick((V, N, T[(d > -.02) | (r < arch + .02)]))
+    c0 = c; P.put('lo', 'paint', outerOnly(sub(far, *wells, *panesM), 4600)); [P.put('lo', 'glass', (lambda m: simplify(pick((m[0], m[1], m[2][solid(*m[0][m[2]].mean(1).astype(np.float64).T) > -.006])), 60, agg=8))(arrays(far ^ p))) for p in panesM]
     if op:  # the cockpit side of the skin is black
         tub = solidify(lambda x, y, z: hole(x, y, z) + .004, (-.6, .45, -.55), (.6, 1.3, .7), .03); P.put('body', 'black', simplify(arrays(body ^ sharp(tub)), 900))
     S('body', body, 21000); S('hood', bonnet, 3600); S('bumperF', bumpF, 4200); S('bumperR', bumpR, 3600)
@@ -231,6 +231,7 @@ def wheel(P, R, style):
     if style == 'wire':
         for i in range(48): a = i * 2 * np.pi / 48; da = .55 if i % 2 else -.55; s = 1 if i % 4 < 2 else -.4; P.put('rim', 'rim', tube([[w * .30 * s + .01, np.cos(a + da) * R * .08, np.sin(a + da) * R * .08], [w * .1, np.cos(a) * rr * .97, np.sin(a) * rr * .97]], .0021, 4))
         P.put('rim', 'chrome', can(.030, .05, w * .62, 0, 0, 'x')); [P.put('rim', 'chrome', block(.014, .035, .016, w * .72, np.cos(a) * .035, np.sin(a) * .035, .005, 2, (a, 0, 0))) for a in (0, 2.094, 4.189)]
+    P.put('lo', 'tyre', arrays(sharp(lathe([(rr, -w * .95), (R * .88, -w * 1.1), (R * .965, -w * .97), (R, -w * .62), (R, w * .62), (R * .965, w * .97), (R * .88, w * 1.1), (rr, w * .95)], 30).rotate((0, 90, 0)), 60)))
     hb = rr + .002; prof = [(hb, -w * .92), (hb + .012, -w * 1.0), (R * .80, -w * 1.11), (R * .90, -w * 1.10), (R * .955, -w * 1.0), (R * .985, -w * .86), (R, -w * .66)]; gr = [] if style == 'wire' else [-.34, .0, .34] if style != 'brute' else []
     for g in gr: prof += [(R, (g - .055) * w), (R - .009, (g - .04) * w), (R - .009, (g + .04) * w), (R, (g + .055) * w)]
     prof += [(r, -x) for r, x in prof[:7][::-1]]; prof += [(hb - .0, 0)]; tyre = lathe(prof, 72).rotate((0, 90, 0))
@@ -265,8 +266,8 @@ def bake(P, lift, samples=40, dist=.7, ground=True):
 def split(P, names): A = Parts(); [A.__setitem__(k, P.pop(k)) for k in list(P) if k[0] in names]; return A
 if __name__ == '__main__':
     for id in sys.argv[1:] or CARS:
-        t = time.time(); fresh(samples=8); P, meta = build(id, CARS[id]); Lo = split(P, ('lo',)); Wh = Parts(); wheel(Wh, CARS[id]['R'], STYLE[id]); springs(Wh); t1 = time.time() - t; J = {k: join(v) for k, v in P.items()}; ao = bake(J, CARS[id].get('lift', 0)); d = {}
+        t = time.time(); fresh(samples=8); P, meta = build(id, CARS[id]); Wh = Parts(); wheel(Wh, CARS[id]['R'], STYLE[id]); P[('lo', 'tyre')] = Wh.pop(('lo', 'tyre')); Lo = split(P, ('lo',)); springs(Wh); t1 = time.time() - t; J = {k: join(v) for k, v in P.items()}; ao = bake(J, CARS[id].get('lift', 0)); d = {}
         Wj = {k: join(v) for k, v in Wh.items()}; aw = {**bake({k: v for k, v in Wj.items() if k[0] in ('tyre', 'rim', 'disc')}, 0, ground=False, dist=.25), **{k: np.ones(len(v[0]), F) for k, v in Wj.items() if k[0] not in ('tyre', 'rim', 'disc')}}; J.update(Wj); ao.update(aw)
         for k, v in Lo.items(): J[k] = join(v); src = np.concatenate([J[q][0] for q in J if q[1] == 'paint' and q[0] in ('body', 'hood', 'bumperF', 'bumperR')]); sa = np.concatenate([ao[q] for q in J if q[1] == 'paint' and q[0] in ('body', 'hood', 'bumperF', 'bumperR')]); from scipy.spatial import cKDTree; ao[k] = sa[cKDTree(src).query(J[k][0], k=6)[1]].mean(1) if k[1] == 'paint' else np.ones(len(J[k][0]), F)
-        for (n, m), (V, N, T) in J.items(): k = f'{n}@{m}'; d[k + '|p'] = V + (np.array([0, meta['lift'], 0], F) if n in ('body', 'hood', 'bumperF', 'bumperR', 'wing', 'lo') else 0); d[k + '|n'] = N; d[k + '|i'] = T.astype(np.uint32); d[k + '|a'] = ao[(n, m)]
+        for (n, m), (V, N, T) in J.items(): k = f'{n}@{m}'; d[k + '|p'] = V + (np.array([0, meta['lift'], 0], F) if n in ('body', 'hood', 'bumperF', 'bumperR', 'wing', 'lo') and m != 'tyre' else 0); d[k + '|n'] = N; d[k + '|i'] = T.astype(np.uint32); d[k + '|a'] = ao[(n, m)]
         np.savez_compressed(f'{OUT}/{id}.npz', meta=json.dumps(meta), **d); tri = {}; [tri.__setitem__(m, tri.get(m, 0) + len(J[(n, m)][2])) for n, m in J]; print(id, sum(tri.values()), 'tris', dict(sorted(tri.items(), key=lambda q: -q[1])), f'build {t1:.0f}s total {time.time() - t:.0f}s', flush=True)

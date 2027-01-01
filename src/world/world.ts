@@ -19,7 +19,7 @@ import { Roadside } from './roadside';
 import { Spray } from '../kit/look.js';
 
 export class World {
-  scene = new THREE.Scene(); sky!: Sky; ground!: GroundInfo; side!: Roadside; plants!: Plants; look!: Look; rain: Rain | null = null; mist!: MistBanks; puffs!: Puffs; skids!: Skids; sparks!: Sparks; spray!: Spray; birds!: Birds; lines!: Lines; life!: Life; private white = new THREE.Color('#ffffff'); private galleries: [number, number][] = []; private flash = 0; private nextFlash = 9; private inside = 0;
+  scene = new THREE.Scene(); sky!: Sky; ground!: GroundInfo; side!: Roadside; plants!: Plants; look!: Look; rain: Rain | null = null; mist!: MistBanks; puffs!: Puffs; skids!: Skids; sparks!: Sparks; spray!: Spray; birds!: Birds; lines!: Lines; life!: Life; rocks!: ReturnType<typeof buildRocks>; private white = new THREE.Color('#ffffff'); private galleries: [number, number][] = []; private flash = 0; private nextFlash = 9; private inside = 0;
   onThunder: (delay: number) => void = () => {};
   constructor(readonly r: THREE.WebGLRenderer, readonly race: Race, readonly cam: THREE.PerspectiveCamera, readonly q: Quality) {}
 
@@ -30,7 +30,7 @@ export class World {
     await tick(0.6, 'Laying tarmac'); const road = buildRoad(r, t, race.surface); scene.add(road.group); this.aim = road.aim;
     await tick(0.66, 'Building the villages'); this.side = new Roadside(r, race, this.ground.heightAt); this.side.build(); scene.add(this.side.group);
     await tick(0.76, 'Planting the forest'); this.plants = new Plants(r, race.field, this.ground.heightAt, this.side.blocked, q); this.plants.setSun(this.sky.sun.dir, this.sky.sun.color, m.sunPower); scene.add(this.plants.group);
-    scene.add(buildRocks(r, race, this.ground.heightAt, this.side.blocked)); this.lines = new Lines(race, this.ground.heightAt, this.side.blocked); scene.add(this.lines.group); this.life = new Life(race, this.ground.heightAt, this.lines, q.id === 'low' ? 0.5 : 1); scene.add(this.life.group);
+    this.rocks = buildRocks(r, race, this.ground.heightAt, this.side.blocked); scene.add(this.rocks.group); this.lines = new Lines(race, this.ground.heightAt, this.side.blocked); scene.add(this.lines.group); this.life = new Life(race, this.ground.heightAt, this.lines, q.id === 'low' ? 0.5 : 1); scene.add(this.life.group);
     await tick(0.9, 'Calling the weather');
     const sun = this.sky.sun.color.clone().multiplyScalar(m.sunPower * 0.42), air = new THREE.Color(m.horizon).multiplyScalar(0.62 * m.light); this.puffs = new Puffs(scene, q.puffs, this.sky.sun.dir, sun, air); this.skids = new Skids(scene); this.sparks = new Sparks(scene); this.spray = new Spray(scene, { sun: this.sky.sun, max: Math.round(q.puffs * 1.5) }); this.birds = new Birds(scene);
     if (m.rain > 0) this.rain = new Rain(scene, q.rain);
@@ -41,7 +41,7 @@ export class World {
   }
 
   update(dt: number, time: number, vel: THREE.Vector3) {
-    const t = this.race.track, m = t.def.mood, s = this.race.ps, u = clamp(s / t.length), cam = this.cam.position; this.sky.follow(this.target); this.aim(s); this.ground.uniforms.uTime.value = time; this.side.update(time, dt); this.plants.update(cam, time, m.rain ? 1.9 : 1); this.mist.update(time); this.birds.update(time, cam); blow(time, dt, m.rain ? 1.9 : 1); { const p = this.race.player; this.life.update(time, dt, p.x, p.z, p.speed); }
+    const t = this.race.track, m = t.def.mood, s = this.race.ps, u = clamp(s / t.length), cam = this.cam.position; this.sky.follow(this.target); this.aim(s); this.ground.uniforms.uTime.value = time; this.side.update(time, dt); this.plants.update(cam, time, m.rain ? 1.9 : 1); this.mist.update(time); this.birds.update(time, cam); this.rocks.update(cam); blow(time, dt, m.rain ? 1.9 : 1); { const p = this.race.player; this.life.update(time, dt, p.x, p.z, p.speed); }
     const f = u < 0.5 ? lerp(m.fog[0], m.fog[1], smoothstep(0, 0.5, u)) : lerp(m.fog[1], m.fog[2], smoothstep(0.5, 0.95, u)); this.look.o.fog = f * 0.8; this.look.o.floor = t.sample(t.y, s) - 6;
     const inG = this.galleries.some(([a, b]) => s > a && s < b) ? 1 : 0; this.inside += (inG - this.inside) * Math.min(1, dt * 3); if (this.rain) this.rain.update(dt, vel, m.rain * (1 - this.inside));
     // lightning on monsoon routes: two quick flashes, thunder later

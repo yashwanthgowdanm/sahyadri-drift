@@ -2,6 +2,7 @@
 into an atlas with colour, cut-out, normals and shade. Trees grow by branching rules; their sprays sit on the twigs."""
 import sys; from common import *; from PIL import Image; from scipy.ndimage import gaussian_filter, distance_transform_edt; from scipy.spatial import cKDTree
 from pack import Pack; T = 512
+LITE = False
 class Leaves:
     def __init__(s): s.V, s.F, s.C, s.n = [], [], [], 0
     def blade(s, at, yaw, L, W, col, pitch=0., roll=0., curl=.5, fold=.35, seg=7, tip=1.3, vein=.25, base=.25, taper=None):
@@ -58,13 +59,19 @@ class Tree:
     def __init__(s, seed): s.R = np.random.default_rng(seed); s.p, s.nr, s.uv, s.sw, s.f, s.n, s.leafc, s.tag = [], [], [], [], [], 0, [], []
     def add(s, P, N, U, W, F, tag): P = np.asarray(P, float); s.p.append(P); s.nr.append(np.asarray(N, float)); s.uv.append(np.asarray(U, float)); s.sw.append(np.broadcast_to(np.asarray(W, float), len(P)).copy()); s.f.append(np.asarray(F, np.int64) + s.n); s.tag.append(np.full(len(P), tag)); s.n += len(P)
     def limb(s, pts, rad, seg=7):
+        if LITE:
+            if seg <= 3: return
+            if seg <= 5 and len(pts) > 4: pts, rad = pts[::2] if len(pts) % 2 else pts, rad[::2] if len(pts) % 2 else rad; seg = 3
+            seg = min(seg, 6)
         P = np.array(pts, float); rad = np.array(rad, float); n = len(P); D = np.gradient(P, axis=0); D /= np.linalg.norm(D, axis=1)[:, None] + 1e-9; up = np.where(np.abs(D[:, 1:2]) > .9, np.array([[1., 0, 0]]), np.array([[0, 1., 0]])); A = np.cross(D, up); A /= np.linalg.norm(A, axis=1)[:, None] + 1e-9; B = np.cross(D, A); a = np.linspace(0, 2 * np.pi, seg + 1); dirs = A[:, None] * np.cos(a)[None, :, None] + B[:, None] * np.sin(a)[None, :, None]; V = P[:, None] + dirs * rad[:, None, None]; i, j = np.meshgrid(np.arange(n - 1), np.arange(seg), indexing='ij'); p = (i * (seg + 1) + j).ravel(); F = np.concatenate([np.stack([p, p + seg + 1, p + 1], 1), np.stack([p + 1, p + seg + 1, p + seg + 2], 1)]); V = V.reshape(-1, 3); t = V[F[0]]; F = F if np.cross(t[1] - t[0], t[2] - t[0]) @ dirs.reshape(-1, 3)[F[0, 0]] > 0 else F[:, ::-1]; s.add(V, dirs.reshape(-1, 3), np.stack([np.full(len(V), -1.), V[:, 1]], 1), np.minimum(.5, V[:, 1] * .012), F, 0)
     def spray(s, at, out, size, tile, bow=.22):
         """A bent card, 2 x 2, growing away from its twig and sagging at the rim."""
         R = s.R; o = np.array(out, float) + R.normal(size=3) * .35; o /= np.linalg.norm(o); up = np.array([0, 1., 0]) + R.normal(size=3) * .35; a = np.cross(o, up); a /= np.linalg.norm(a) + 1e-9; n = np.cross(a, o); n = n if n[1] > 0 else -n; c = np.array(at) + o * size * .30; V, U, N = [], [], []; f = 1 if R.random() < .5 else 0
         for y in (-1, 0, 1):
             for x in (-1, 0, 1): r2 = x * x + y * y; V.append(c + a * x * size * .5 + o * y * size * .5 - n * bow * size * .5 * r2 * .6); U.append(uvOf(tile, x * .5 + .5, (y * .5 + .5) if f else (.5 - y * .5))); N.append(n + .5 * (a * x + o * y))
-        F = np.concatenate([[[k, k + 1, k + 4], [k, k + 4, k + 3]] for k in (0, 1, 3, 4)]); s.add(V, N, U, .35 + at[1] * .02 + .12, F, 1); s.leafc.append(c)
+        F = np.concatenate([[[k, k + 1, k + 4], [k, k + 4, k + 3]] for k in (0, 1, 3, 4)])
+        if LITE: q = [0, 2, 6, 8]; V, N, U, F = [V[i] for i in q], [N[i] for i in q], [U[i] for i in q], np.array([[0, 1, 3], [0, 3, 2]])
+        s.add(V, N, U, .35 + at[1] * .02 + .12, F, 1); s.leafc.append(c)
     def frond(s, P, yaw, L, W, tile, lift, droop, seg=7, fold=.35, twist=0.):
         cy, sy = np.cos(yaw), np.sin(yaw); x = y = 0; a = lift; V, N, U, S = [], [], [], []
         for k in range(seg + 1):
@@ -116,6 +123,8 @@ def tree(kind):
     global s_; s_ = s; return s.done()
 def trees():
     K = Pack(1 / 2000); K.head['trees'] = {}
-    for k in KINDS: P, N, F_, sh, U, W = tree(k); K.head['trees'][k] = K.part(P, N, F_, np.clip(sh / 1.15, 0, 1), np.stack([np.clip(W / 2, 0, 1)] + [np.zeros(len(W))] * 7, 1), None, np.where(U < 0, -1, U) * np.array([1, 1]) if 0 else np.stack([U[:, 0], np.where(U[:, 0] < 0, 0, U[:, 1])], 1)); lo = np.concatenate([np.concatenate([f for f, g in zip(s_.f, s_.tag) if g[0] == 0])] + [np.array([[b, b + 2, b + 8], [b, b + 8, b + 6]]) if len(f) == 8 and len(g) == 9 else f for f, g in zip(s_.f, s_.tag) if g[0] == 1 for b in [int(f.min())]]); K.head['trees'][k + '_lo'] = K.part(P, N, lo, np.clip(sh / 1.15, 0, 1), np.stack([np.clip(W / 2, 0, 1)] + [np.zeros(len(W))] * 7, 1), None, np.stack([U[:, 0], np.where(U[:, 0] < 0, 0, U[:, 1])], 1)); print(k, len(F_), len(lo), 'tris', len(P), 'points', flush=True)
+    global LITE
+    for k in KINDS:
+        for LITE in (False, True): P, N, F_, sh, U, W = tree(k); K.head['trees'][k + ('_lo' if LITE else '')] = K.part(P, N, F_, np.clip(sh / 1.15, 0, 1), np.stack([np.clip(W / 2, 0, 1)] + [np.zeros(len(W))] * 7, 1), None, np.stack([U[:, 0], np.where(U[:, 0] < 0, 0, U[:, 1])], 1)); print(k, LITE, len(F_), 'tris', flush=True)
     print([x >> 10 for x in K.save(f'{ROOT}/public/flora/trees.pak')], 'kB')
 if __name__ == '__main__': ('atlas' in sys.argv or len(sys.argv) == 1) and atlas(); ('trees' in sys.argv or len(sys.argv) == 1) and trees()

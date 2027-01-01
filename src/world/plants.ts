@@ -84,7 +84,7 @@ function tuft(tile: number, w: number, h: number, cards: number) { const P = new
 // ---------- material
 const WIND = { value: new THREE.Vector4(0, 1, 0, 0) }; // time, strength
 function leafMaterial(tex: THREE.Texture, wet: number, o: { fadeIn?: number; fadeOut?: [number, number]; key: string }) {
-  const bumps = !mode.lite && flora.leaves === tex ? flora.bumps : null, m = lit({ map: tex, vertexColors: true, alphaTest: 0.42, side: THREE.DoubleSide, roughness: lerp(0.72, 0.42, wet) });
+  const bumps = !mode.lite && flora.leaves === tex ? flora.bumps : null, m = lit({ map: tex, vertexColors: true, alphaTest: 0.42, side: THREE.DoubleSide, roughness: lerp(0.9, 0.62, wet), envMapIntensity: 0.55 });
   const U = { uWind: WIND, uSunV: { value: new THREE.Vector3(0, 1, 0) }, uSunC: { value: new THREE.Color(0, 0, 0) }, tBump: { value: bumps } }; m.userData.U = U;
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, U);
