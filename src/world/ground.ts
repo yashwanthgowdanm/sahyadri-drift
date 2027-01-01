@@ -3,10 +3,11 @@ import * as THREE from 'three';
 import { clamp, fbm, lerp, ridged, smoothstep } from '../core/math';
 import type { Heightfield } from './heightfield';
 import { lit, mode } from '../render/lite';
-import { surf, SURF_GLSL } from '../render/textures';
+import { parallaxGLSL, surf, SURF_GLSL } from '../render/textures';
+import { Water } from './water';
 
 const TILE = 64;
-export interface GroundInfo { group: THREE.Group; heightAt(x: number, z: number): number; material: THREE.Material; uniforms: { uTime: { value: number } } }
+export interface GroundInfo { group: THREE.Group; heightAt(x: number, z: number): number; material: THREE.Material; water: Water }
 
 export function groundMaterial(r: THREE.WebGLRenderer, hf: Heightfield) {
   const def = hf.track.def, g = surf(r, 'grass'), s = surf(r, 'soil'), l = surf(r, 'litter'), a = surf(r, 'laterite'), b = surf(r, 'basalt');
@@ -17,10 +18,12 @@ export function groundMaterial(r: THREE.WebGLRenderer, hf: Heightfield) {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aux; varying vec3 vWp, vWn, vAux;').replace('#include <project_vertex>', '#include <project_vertex>\n vWp = (modelMatrix * vec4(transformed, 1.)).xyz; vWn = objectNormal; vAux = aux;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vWp, vWn, vAux; uniform sampler2D tG, tGn, tS, tSn, tL, tLn, tA, tAn, tB, tBn; uniform vec2 uRock; uniform vec4 uGrass; ${SURF_GLSL} vec3 gN; float gR, gAo, gRk;
+      varying vec3 vWp, vWn, vAux; uniform sampler2D tG, tGn, tS, tSn, tL, tLn, tA, tAn, tB, tBn; uniform vec2 uRock; uniform vec4 uGrass; ${SURF_GLSL} vec3 gN, pWp; float gR, gAo, gRk; vec3 rawP(){ return vWp; } ${parallaxGLSL()}
+#define vWp pWp
+
       vec2 gDx, gDy; vec4 two(sampler2D t, float s, float k){ vec2 u = vWp.xz * s, a = gDx * s, b = gDy * s; ${L ? 'return textureGrad(t, u, a, b);' : ''} mat2 m = mat2(.8, -.6, .6, .8); vec4 c = textureGrad(t, u, a, b); if (k < .02) return c; return mix(c, textureGrad(t, m * u * .31 + 3.7, m * a * .31, m * b * .31), k); }
       void rock(sampler2D t, sampler2D n, float sc, out vec4 c, out vec4 q, out vec3 off){ ${L ? 'vec2 uv = (abs(vWn.x) > abs(vWn.z) ? vWp.zy : vWp.xy) * sc; c = sq(mix(texture2D(t, uv), texture2D(t, uv * .17 + .3), smoothstep(40., 190., distance(vWp, cameraPosition)))); c.rgb *= 1.05; q = vec4(.5, .5, .9, .5 + .5 * c.a); off = vec3(0.); return;' : ''} vec2 w = pow(abs(normalize(vWn.xz + 1e-4)), vec2(4.)); w /= w.x + w.y; vec3 p = vWp * sc; vec4 n1 = texture2D(n, p.zy), n2 = texture2D(n, p.xy); c = sq(texture2D(t, p.zy)) * w.x + sq(texture2D(t, p.xy)) * w.y; q = n1 * w.x + n2 * w.y; off = vec3(0., n1.y * 2. - 1., n1.x * 2. - 1.) * w.x + vec3(n2.xy * 2. - 1., 0.) * w.y; vec4 big = texture2D(t, p.zy * vec2(.13, .19) + .3) * w.x + texture2D(t, p.xy * vec2(.13, .19) + .3) * w.y; c.rgb *= .5 + big.a * 1.15; float fr = smoothstep(60., 210., distance(vWp, cameraPosition)); c = mix(c, vec4(big.rgb * big.rgb * (.75 + .5 * sN(vWp.xz * .012 + vWp.y * .03)), big.a), fr * .88); off *= 1. - fr * .75; }`)
-      .replace('#include <map_fragment>', `{
+      .replace('#include <map_fragment>', `{ pWp = rawP(); ${mode.pom ? `{ float dq = distance(pWp, cameraPosition); if (dq < 26.) { float st = 1. - normalize(vWn).y; if (st > .34) { if (pWp.y + (sN(pWp.xz * .021) - .5) * 30. < uRock.x) pWp = parallax(tA, .30, pWp, normalize(vWn), .16, dq); else pWp = parallax(tB, .17, pWp, normalize(vWn), .26, dq); } else if (vAux.x > .2) pWp = parallax(tS, .36, pWp, vec3(0., 1., 0.), .07, dq); else if (dq < 14.) pWp = parallax(tG, .42, pWp, vec3(0., 1., 0.), .09, dq); } }` : ''}
         gRk = 0.; gDx = dFdx(vWp.xz); gDy = dFdy(vWp.xz); float dist = length(vWp - cameraPosition), far = smoothstep(60., 320., dist), mac = sN(vWp.xz * .021) * .6 + sN(vWp.xz * .083) * .4, fine = sN(vWp.xz * .7), slope = 1. - vWn.y;
         float k = mix(smoothstep(.35, .65, sN(vWp.xz * .13)), .5, far);
         // what grows here
@@ -34,7 +37,7 @@ export function groundMaterial(r: THREE.WebGLRenderer, hf: Heightfield) {
         vec3 can = mix(vec3(.018, .030, .012), vec3(.085, .118, .036), smoothstep(.25, .8, crown)) * mix(.8, 1.35, mac); float cw = far * smoothstep(.35, .6, woods) * smoothstep(.62, .4, slope); c.rgb = mix(c.rgb, can, cw);
         // earth at the roadside, washed down in tongues
         float so = hasS ? smoothstep(.42, .72, vAux.x + (sc.a - .45) * .55 + (mac - .5) * .5) : 0.; c = mix(c, sc, so); q = mix(q, sn, so);
-        vec3 off = vec3(q.x * 2. - 1., 0., q.y * 2. - 1.) * 1.1 * (1. - far * .7) - cn * cw * 1.6;
+        vec3 off = vec3(q.x * 2. - 1., 0., q.y * 2. - 1.) * .8 * (1. - far * .7) - cn * cw * 1.6;
         // rock wherever it is too steep for soil
         if (slope > .12) { float lat = 1. - smoothstep(uRock.x - uRock.y, uRock.x + uRock.y, vWp.y + (mac - .5) * 60.); vec4 rc, rq; vec3 ro;
         if (lat > .5) rock(tA, tAn, .30, rc, rq, ro); else rock(tB, tBn, .17, rc, rq, ro);
@@ -46,7 +49,7 @@ export function groundMaterial(r: THREE.WebGLRenderer, hf: Heightfield) {
       .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(gN, 0.)).xyz);')
       .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= gAo; reflectedLight.indirectSpecular *= gAo * mix(.35, 1., gRk);');
   };
-  m.customProgramCacheKey = () => 'ground' + L; return m;
+  m.customProgramCacheKey = () => 'ground' + L + mode.pom; return m;
 }
 
 class Builder {
@@ -64,7 +67,7 @@ export function woodsAt(hf: Heightfield, x: number, y: number, z: number) {
   return clamp(d.forest * line * smoothstep(0.24, 0.56, n + (d.forest - 0.5) * 0.5) * smoothstep(-20, 60, x - hf.minX));
 }
 
-export async function buildGround(r: THREE.WebGLRenderer, hf: Heightfield, tick: (p: number) => Promise<void>): Promise<GroundInfo> {
+export async function buildGround(r: THREE.WebGLRenderer, hf: Heightfield, tick: (p: number) => Promise<void>, planar = 0): Promise<GroundInfo> {
   const group = new THREE.Group(), mat = groundMaterial(r, hf), t = hf.track;
   const grids = new Map<number, Float32Array>(), key = (i: number, j: number) => (i + 512) * 1024 + (j + 512);
   const falls = t.def.landmarks.filter((m) => m.kind === 'waterfall').map((m) => t.place(m.at * t.length, (m.side ?? 1) * 18));
@@ -110,18 +113,12 @@ export async function buildGround(r: THREE.WebGLRenderer, hf: Heightfield, tick:
   }
   await tick(1);
 
-  // sea and lake
-  const time = { value: 0 }; const water = lit({ color: '#0d2b31', roughness: 0.16, metalness: 0 });
-  water.onBeforeCompile = (s) => { s.uniforms.uTime = time; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <project_vertex>', '#include <project_vertex>\n vWp = (modelMatrix * vec4(transformed, 1.)).xyz;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vWp; uniform float uTime; ${SURF_GLSL} float wv(vec2 p){ return sN(p * .11 + uTime * .35) * 1.2 + sN(p * .31 - uTime * vec2(.5, .3)) * .5 + sN(p * 1.1 + uTime * .9) * .14; }`)
-      .replace('#include <normal_fragment_maps>', '{ float d = length(vWp - cameraPosition), a = mix(.34, .05, smoothstep(40., 1600., d)), e = .35 + d * .004; vec3 n = normalize(vec3((wv(vWp.xz - vec2(e, 0.)) - wv(vWp.xz + vec2(e, 0.))) * a / e, 1., (wv(vWp.xz - vec2(0., e)) - wv(vWp.xz + vec2(0., e))) * a / e)); normal = normalize((viewMatrix * vec4(n, 0.)).xyz); }'); };
-  const sea = new THREE.Mesh(new THREE.PlaneGeometry(26000, 26000).rotateX(-Math.PI / 2), water); sea.position.set(hf.minX - 12400, 0, (hf.minZ + hf.maxZ) / 2); sea.renderOrder = -1; group.add(sea);
-  if (hf.lake) { const l = new THREE.Mesh(new THREE.CircleGeometry(hf.lake.r * 1.5, 48).rotateX(-Math.PI / 2), water); l.position.set(hf.lake.x, hf.lake.y, hf.lake.z); group.add(l); }
+  const water = new Water(group, { minX: hf.minX, midZ: (hf.minZ + hf.maxZ) / 2, lake: hf.lake, planar, night: !!t.def.night });
 
   const heightAt = (x: number, z: number) => {
     const i = Math.floor(x / TILE), j = Math.floor(z / TILE), H = grids.get(key(i, j)); if (!H) return hf.height(x, z);
     const W = Math.sqrt(H.length), cell = TILE / (W - 3), u = (x - i * TILE) / cell + 1, v = (z - j * TILE) / cell + 1, a = Math.floor(u), b = Math.floor(v), f = u - a, g = v - b;
     return lerp(lerp(H[a * W + b], H[(a + 1) * W + b], f), lerp(H[a * W + b + 1], H[(a + 1) * W + b + 1], f), g);
   };
-  return { group, heightAt, material: mat, uniforms: { uTime: time } };
+  return { group, heightAt, material: mat, water };
 }

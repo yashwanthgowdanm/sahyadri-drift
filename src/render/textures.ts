@@ -81,14 +81,23 @@ export const SURF_GLSL = /* glsl */ `
   vec4 sq(vec4 c){ return vec4(c.rgb * c.rgb, c.a); }
 `;
 
+/** Parallax occlusion: walks along the view ray through the height picture until it meets the surface, so stones stand out and hide each other. Works in world space on the flattest plane. */
+export const parallaxGLSL = () => (mode.pom ? /* glsl */ `
+  float pHash(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(.06711056, .00583715)))); }
+  vec3 parallax(sampler2D t, float sc, vec3 wp, vec3 n, float depth, float dist){
+    vec3 a = abs(n), V = normalize(wp - cameraPosition); int ax = a.y > max(a.x, a.z) ? 1 : a.x > a.z ? 0 : 2; float vn = -dot(V, n); if (vn < .06) return wp; vec3 T = (V + n * vn) / max(vn, .22) * depth * smoothstep(26., 12., dist);
+    vec3 st = T / 14., p = wp; float h = 1., hp = 1., s = 1., q = 1.; p += st * (pHash(gl_FragCoord.xy) - .5) * .8;
+    for (int i = 0; i < 14; i++) { vec3 k = p * sc; h = textureLod(t, ax == 1 ? k.xz : ax == 0 ? k.zy : k.xy, 1.).a; if (h > s) break; hp = h; q = s; s -= 1. / 14.; p += st; }
+    float e = (h - s) / max(1e-3, (h - s) + (q - hp)); return p - st * clamp(e, 0., 1.); }` : '');
+
 /** World-space scanned-looking material for props: walls, stone, roofs. Works on any shape, no UVs needed. */
 const props = new Map<string, THREE.MeshStandardMaterial>();
 /** Same settings give the same material, so still objects can be merged into few draw calls. */
-export function propMaterial(s: Surf, o: Parameters<typeof makeProp>[1] = {}) { const k = s.map.uuid + mode.lite + JSON.stringify(o); let m = props.get(k); if (!m) props.set(k, (m = makeProp(s, o))); return m; }
+export function propMaterial(s: Surf, o: Parameters<typeof makeProp>[1] = {}) { const k = s.map.uuid + mode.lite + mode.pom + JSON.stringify(o); let m = props.get(k); if (!m) props.set(k, (m = makeProp(s, o))); return m; }
 export const forgetProps = () => props.clear();
-function makeProp(s: Surf, o: { metres?: number; tint?: string; rough?: number; metal?: number; bump?: number; local?: boolean; side?: THREE.Side; vertexColors?: boolean } = {}) {
+function makeProp(s: Surf, o: { metres?: number; tint?: string; rough?: number; metal?: number; bump?: number; local?: boolean; side?: THREE.Side; vertexColors?: boolean; /** deep enough relief for parallax */ pom?: boolean } = {}) {
   const m = lit({ color: o.tint ?? '#ffffff', roughness: o.rough ?? 1, metalness: o.metal ?? 0, side: o.side ?? THREE.FrontSide, vertexColors: !!o.vertexColors });
-  const k = (1 / (o.metres ?? 2)).toFixed(4), b = (o.bump ?? 1).toFixed(2), loc = !!o.local;
+  const k = (1 / (o.metres ?? 2)).toFixed(4), b = (o.bump ?? 1).toFixed(2), loc = !!o.local, pom = mode.pom && !loc && !!o.pom;
   m.onBeforeCompile = (sh) => {
     sh.uniforms.tM = { value: s.map }; sh.uniforms.tN = { value: s.nrm };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float occ; varying float vOcc; varying vec3 vWp, vWn;').replace('#include <project_vertex>', `#include <project_vertex>
@@ -98,12 +107,12 @@ function makeProp(s: Surf, o: { metres?: number; tint?: string; rough?: number; 
         ${loc ? 'wp.xyz *= vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz)); wp.xyz += instanceMatrix[3].xyz * .37;' : 'wp = instanceMatrix * wp; wn = mat3(instanceMatrix) * wn;'}
       #endif
       ${loc ? '' : 'wp = modelMatrix * wp; wn = mat3(modelMatrix) * wn;'} vWp = wp.xyz; vWn = normalize(wn); }`);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying float vOcc; varying vec3 vWp, vWn; uniform sampler2D tM, tN; ${loc ? 'uniform mat3 normalMatrix;' : ''} ${SURF_GLSL} vec3 pW; vec4 pN;
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying float vOcc; varying vec3 vWp, vWn; uniform sampler2D tM, tN; ${loc ? 'uniform mat3 normalMatrix;' : ''} ${SURF_GLSL} vec3 pW; vec4 pN; ${pom ? `vec3 pWp; vec3 rawP(){ return vWp; } ${parallaxGLSL()}\n#define vWp pWp\n` : ''}
       vec4 tri(sampler2D t){ vec3 q = vWp * ${k}; ${mode.lite ? 'vec3 a = abs(vWn); return texture2D(t, a.y > max(a.x, a.z) ? q.xz : a.x > a.z ? q.zy : q.xy);' : ''} return texture2D(t, q.zy) * pW.x + texture2D(t, q.xz) * pW.y + texture2D(t, q.xy) * pW.z; }`)
-      .replace('#include <map_fragment>', `pW = pow(abs(normalize(vWn)), vec3(6.)); pW /= pW.x + pW.y + pW.z; { vec4 c = sq(tri(tM)); diffuseColor.rgb *= c.rgb * mix(.78, 1.16, sN(vWp.xz * .35 + vWp.y * .21)); pN = ${mode.lite ? 'vec4(.5, .5, 1., .5 + .5 * c.a)' : 'tri(tN)'}; }`)
+      .replace('#include <map_fragment>', `${pom ? `pWp = rawP(); { float dq = distance(pWp, cameraPosition); if (dq < 26.) pWp = parallax(tM, ${k}, pWp, normalize(vWn), ${(0.055 * (o.metres ?? 2) * 0.5).toFixed(3)}, dq); }` : ''} pW = pow(abs(normalize(vWn)), vec3(6.)); pW /= pW.x + pW.y + pW.z; { vec4 c = sq(tri(tM)); diffuseColor.rgb *= c.rgb * mix(.78, 1.16, sN(vWp.xz * .35 + vWp.y * .21)); pN = ${mode.lite ? 'vec4(.5, .5, 1., .5 + .5 * c.a)' : 'tri(tN)'}; }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * pN.b;')
       .replace(mode.lite ? '#none' : '#include <normal_fragment_maps>', `{ vec3 q = vWp * ${k}; vec2 a = texture2D(tN, q.zy).xy * 2. - 1., b = texture2D(tN, q.xz).xy * 2. - 1., c = texture2D(tN, q.xy).xy * 2. - 1.; vec3 wn = normalize(vWn), off = vec3(0., a.y, a.x) * pW.x + vec3(b.x, 0., b.y) * pW.y + vec3(c.xy, 0.) * pW.z; vec3 r = normalize(wn + off * ${b}); normal = ${loc ? 'normalize(normal + normalMatrix * (r - wn))' : 'normalize((viewMatrix * vec4(r, 0.)).xyz) * (gl_FrontFacing ? 1. : -1.)'}; }`)
       .replace('#include <aomap_fragment>', '{ float a = 1. - clamp(vOcc, 0., 1.); reflectedLight.indirectDiffuse *= mix(.5, 1., pN.a) * (a * a * .6 + a * .4); reflectedLight.directDiffuse *= .6 + .4 * smoothstep(0., .35, a);\n#if defined(STANDARD)\n reflectedLight.indirectSpecular *= a * mix(.4, 1., pN.a);\n#endif\n }');
   };
-  m.customProgramCacheKey = () => 'prop' + k + b + loc + mode.lite; return m;
+  m.customProgramCacheKey = () => 'prop' + k + b + loc + mode.lite + pom; return m;
 }

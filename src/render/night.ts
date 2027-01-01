@@ -1,0 +1,34 @@
+// LAMPS: every light that is not the sky. Headlamps with real beams, and a small pool of practical lights
+// (bulbs, temple lamps, street lamps, tubes) that is always handed to the ones nearest the car.
+import * as THREE from 'three';
+import { clamp, damp, smoothstep } from '../core/math';
+import type { Look } from '../kit/look.js';
+import { mode } from './lite';
+
+export interface Lamp { p: THREE.Vector3; c: THREE.Color; power: number; flicker: number }
+export interface Beam { root: THREE.Object3D; at: [number, number, number]; on: number }
+const glowTex = (() => { let t: THREE.Texture | null = null; return () => { if (t) return t; const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d')!, q = g.createRadialGradient(32, 32, 0, 32, 32, 32); q.addColorStop(0, 'rgba(255,255,255,1)'); q.addColorStop(0.12, 'rgba(255,255,255,.55)'); q.addColorStop(0.4, 'rgba(255,255,255,.12)'); q.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = q; g.fillRect(0, 0, 64, 64); return (t = new THREE.CanvasTexture(c)); }; })();
+const cookie = (() => { let t: THREE.Texture | null = null; return () => { if (t) return t; const n = 128, d = new Uint8Array(n * n * 4); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const u = (x / (n - 1)) * 2 - 1, v = (y / (n - 1)) * 2 - 1, cut = 0.10 + Math.max(0, -u) * 0.16, top = smoothstep(cut + 0.06, cut - 0.02, v), a = Math.exp(-((Math.abs(u) - 0.16) ** 2) * 9 - ((v + 0.06) ** 2) * 14), b = Math.exp(-u * u * 2.6 - ((v + 0.25) ** 2) * 5) * 0.55, rim = smoothstep(1, 0.8, Math.hypot(u, v)), k = clamp((a + b) * top * rim + 0.03 * rim) * 255, o = (y * n + x) * 4; d[o] = k; d[o + 1] = k * 0.985; d[o + 2] = k * 0.95; d[o + 3] = 255; } t = new THREE.DataTexture(d, n, n); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t; }; })();
+
+export class Lamps {
+  private spots: THREE.SpotLight[] = []; private pool: { l: THREE.PointLight; i: number; k: number }[] = []; private glow: THREE.InstancedMesh | null = null; private list: Lamp[] = []; private clock = 0; private M = new THREE.Matrix4(); private v = new THREE.Vector3(); private d = new THREE.Vector3(); private q = new THREE.Quaternion(); private C = new THREE.Color(); private near: number[] = [];
+  constructor(private scene: THREE.Scene, private look: Look, readonly night: boolean, n: { beams: number; pool: number; cones: number; shadow: boolean }, private cones = n.cones) {
+    for (let i = 0; i < n.beams; i++) { const s = new THREE.SpotLight('#fff0d8', 0, 130, 0.62, 0.5, 1.35); if (i === 0 && n.shadow) { s.castShadow = true; s.shadow.mapSize.set(1024, 1024); s.shadow.camera.near = 0.6; s.shadow.camera.far = 90; s.shadow.bias = -0.0006; s.shadow.normalBias = 0.04; s.shadow.radius = 2; } if (!mode.lite && i === 0) s.map = cookie(); scene.add(s, s.target); this.spots.push(s); }
+    for (let i = 0; i < n.pool; i++) { const l = new THREE.PointLight('#ffb865', 0, 17, 1.7); scene.add(l); this.pool.push({ l, i: -1, k: 0 }); }
+  }
+  add(p: THREE.Vector3, c: string, power = 1, flicker = 0) { this.list.push({ p, c: new THREE.Color(c), power, flicker }); }
+  /** Call once when every lamp is known. */
+  ready(extra: number) { const n = this.list.length + extra; if (!n) return; const g = new THREE.PlaneGeometry(1, 1), m = new THREE.MeshBasicMaterial({ map: glowTex(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false }); this.glow = new THREE.InstancedMesh(g, m, n); this.glow.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3); this.glow.frustumCulled = false; this.glow.renderOrder = 7; this.scene.add(this.glow); }
+
+  update(time: number, dt: number, cam: THREE.Camera, beams: Beam[]) {
+    const { spots, pool, list, look } = this, L = look as unknown as { u?: { uLa: { value: THREE.Vector4[] }; uLd: { value: THREE.Vector4[] }; uLk: { value: THREE.Color[] } } }, U = L.u; let c = 0; const cone = (p: THREE.Vector3, d: THREE.Vector3 | null, k: THREE.Color, power: number) => { if (!U || c >= Math.min(this.cones, 12)) return; U.uLa.value[c].set(p.x, p.y, p.z, power); if (d) U.uLd.value[c].set(d.x, d.y, d.z, 0.93); else U.uLd.value[c].set(0, -1, 0, -2); U.uLk.value[c++].copy(k); };
+    const camP = cam.position, order = beams.map((b, i) => ({ b, i, d: i === 0 ? -1 : b.root.position.distanceToSquared(camP) })).sort((a, b) => a.d - b.d); cam.getWorldQuaternion(this.q); let g = 0; const spark = (p: THREE.Vector3, col: THREE.Color, size: number, k: number) => { if (!this.glow || g >= this.glow.instanceMatrix.count) return; this.M.compose(p, this.q, this.d.setScalar(size)); this.glow.setMatrixAt(g, this.M); this.glow.setColorAt(g++, this.C.copy(col).multiplyScalar(k)); };
+    if (this.night) order.forEach(({ b }, k) => { const s = spots[k], lit = b.on, root = b.root; if (!root.visible) { if (s) s.intensity = 0; return; } this.v.set(0, b.at[1] + 0.05, b.at[2] + 0.1); root.localToWorld(this.v); const p = this.v.clone(), f = new THREE.Vector3(0, -0.045, 1).transformDirection(root.matrixWorld), col = new THREE.Color('#ffe9c8'); if (s) { s.position.copy(p).addScaledVector(f, 0.25); s.target.position.copy(p).addScaledVector(f, 20); s.target.updateMatrixWorld(); s.intensity += ((k ? 62 : 330) * lit * (this.night ? 1 : 0) - s.intensity) * damp(dt, 0.1); }
+      cone(p, f, col, 0.55 * lit); const face = f.dot(this.d.copy(camP).sub(p).normalize()); if (face > 0.1) for (const q of [-1, 1]) { const e = root.localToWorld(new THREE.Vector3(q * b.at[0], b.at[1], b.at[2] + 0.12)); spark(e, col, 1.2 + 3.4 * face ** 6, 0.5 * lit * face); } });
+    this.clock -= dt; if (this.clock < 0) { this.clock = 0.3; this.near = list.map((l, i) => [l.p.distanceToSquared(camP), i]).filter((a) => a[0] < 150 * 150).sort((a, b) => a[0] - b[0]).slice(0, 24).map((a) => a[1]); }
+    const want = this.near.slice(0, pool.length); for (const q of pool) { if (q.i >= 0 && !want.includes(q.i)) { q.k -= dt * 4; if (q.k <= 0) { q.i = -1; q.k = 0; } } if (q.i < 0) { const f = want.find((i) => !pool.some((z) => z.i === i)); if (f !== undefined) { q.i = f; q.l.position.copy(list[f].p); q.l.color.copy(list[f].c); } } else if (want.includes(q.i)) q.k = Math.min(1, q.k + dt * 3); q.l.intensity = q.i < 0 ? 0 : q.k * list[q.i].power * (this.night ? 26 : 5) * this.wave(list[q.i], time, q.i); }
+    for (const i of this.near) { const l = list[i], w = this.wave(l, time, i); spark(l.p, l.c, 0.9 + 0.8 * l.power, (this.night ? 0.6 : 0.12) * w); if (this.night) cone(l.p, null, l.c, 0.16 * l.power * w); }
+    if (U) for (; c < 12; c++) U.uLa.value[c].set(0, -1e4, 0, 0); if (this.glow) { this.glow.count = g; this.glow.instanceMatrix.needsUpdate = true; this.glow.instanceColor!.needsUpdate = true; }
+  }
+  private wave(l: Lamp, t: number, i: number) { return l.flicker ? 1 - l.flicker * (0.5 + 0.28 * Math.sin(t * 11 + i) + 0.22 * Math.sin(t * 23.7 + i * 3)) : 1; }
+}

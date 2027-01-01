@@ -2,7 +2,7 @@
 // film colours are worked out in the material itself, haze is ordinary fog. Switched on by the Low quality level.
 import * as THREE from 'three';
 import type { Mood } from '../data/routes';
-export const mode = { lite: false };
+export const mode = { lite: false, pom: false };
 
 // three.js leaves this function free for games: the same film curve as the full camera pass.
 THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace('vec3 CustomToneMapping( vec3 color ) { return color; }', `vec3 CustomToneMapping( vec3 color ) { vec3 c = max(AgXToneMapping(color), 0.); c = pow(c, vec3(1.3)) * 1.02; return clamp(mix(vec3(dot(c, vec3(.2126, .7152, .0722))), c, 1.12), 0., 1.); }`);
@@ -16,9 +16,9 @@ export function lit(p: THREE.MeshStandardMaterialParameters): THREE.MeshStandard
 /** Stands in for the camera pass. */
 export class LiteLook {
   o: Record<string, number | null | unknown> & { fog: number; blur: number; bloom: number; steps: number } = { fog: 0, blur: 0, bloom: 0, steps: 0, floor: 0 }; prev: unknown = null; private fog: THREE.FogExp2; private sky: THREE.HemisphereLight;
-  constructor(private r: THREE.WebGLRenderer, private scene: THREE.Scene, private cam: THREE.Camera, m: Mood) {
+  constructor(private r: THREE.WebGLRenderer, private scene: THREE.Scene, private cam: THREE.Camera, m: Mood, night = false) {
     const H = new THREE.Color(m.horizon), Z = new THREE.Color(m.zenith); this.fog = new THREE.FogExp2(H.clone().lerp(new THREE.Color(m.glow), 0.22).multiplyScalar(0.85 * m.light), 0.002); scene.fog = this.fog;
-    this.sky = new THREE.HemisphereLight(Z.lerp(H, 0.6).multiplyScalar(m.light), new THREE.Color(m.ground), Math.PI * 0.95); scene.add(this.sky); scene.environmentIntensity = 0.55; r.toneMappingExposure = m.exposure * 1.06; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
+    this.sky = new THREE.HemisphereLight(Z.lerp(H, 0.6).multiplyScalar(m.light), new THREE.Color(m.ground), Math.PI * 0.95); if (night) { this.sky.color.set('#31486e'); this.sky.groundColor.set('#0b0d10'); this.sky.intensity = 0.34; this.fog.color.set('#141d2c'); } scene.add(this.sky); scene.environmentIntensity = 0.55; r.toneMappingExposure = m.exposure * 1.06; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
   }
   sharp() {} size() {}
   render() { const r = this.r; this.fog.density = 0.0010 + this.o.fog * 0.95; r.toneMapping = THREE.CustomToneMapping; r.setRenderTarget(null); r.render(this.scene, this.cam); r.toneMapping = THREE.NoToneMapping; }

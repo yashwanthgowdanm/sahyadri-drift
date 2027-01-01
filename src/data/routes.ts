@@ -38,6 +38,9 @@ const gold: Mood = { sunEl: 11, sunAz: 28, sunPower: 3.4, sunColor: '#ffc78a', z
 const mist: Mood = { sunEl: 16, sunAz: -35, sunPower: 1.5, sunColor: '#ffe9cf', zenith: '#8ea3b0', horizon: '#d8dcd6', glow: '#fff0d8', cloud: '#eef1f0', ground: '#4f5648', cover: 0.8, light: 1.05, exposure: 1.08, fog: [0.0036, 0.0066, 0.0034], fogTop: 34, fogTint: '#f4f8f8', rain: 0, wet: 0.45, warm: 0 };
 const monsoon: Mood = { sunEl: 22, sunAz: 150, sunPower: 0.9, sunColor: '#e9eef2', zenith: '#66747d', horizon: '#b9c3c4', glow: '#dfe6e4', cloud: '#c9d1d3', ground: '#3f473d', cover: 0.97, light: 1.05, exposure: 1.1, fog: [0.0035, 0.006, 0.0045], fogTop: 60, fogTint: '#eef4f6', rain: 1, wet: 0.62, warm: -0.015 };
 
+/** Clear night with a moon: the sky picture is already dark, lamps do the rest. */
+const night: Mood = { sunEl: 26, sunAz: -50, sunPower: 0.34, sunColor: '#a9c6ff', zenith: '#0a1020', horizon: '#1a2638', glow: '#2b3a54', cloud: '#1b2536', ground: '#0c0f0d', cover: 0.35, light: 1, exposure: 1.75, fog: [0.0035, 0.005, 0.003], fogTop: 42, fogTint: '#ffffff', rain: 0, wet: 0.3, warm: 0 };
+
 export const ROUTES: RouteDef[] = [
   {
     id: 'tamhini', no: 1, name: 'Tamhini Ghat', native: 'ताम्हिणी घाट', from: 'Konkan', to: 'Mulshi', state: 'Maharashtra',
@@ -81,22 +84,22 @@ export const ROUTES: RouteDef[] = [
   },
   {
     night: true, id: 'kumbharli', no: 5, name: 'Kumbharli Ghat', native: 'कुंभार्ली घाट', from: 'Chiplun', to: 'Karad', state: 'Maharashtra',
-    blurb: 'Eight switchbacks stacked one above the next. All rhythm, no rest.',
-    tags: ['Switchbacks', 'Technical', 'Dry'],
+    blurb: 'Night. Eight switchbacks stacked one above the next, and the headlamps of the field climbing above you.',
+    tags: ['Night', 'Switchbacks', 'Technical'],
     path: 's230 h35/110 s90 h-60/50 s90 h84/16 s135 h-84/16 s140 h84/17 s130 h-84/16 s140 h80/17 s120 h10/36 s110 h-40/60 s80 h-86/30 s110 h84/16 s130 h-84/17 s140 h82/16 s120 h-50/28 s100 h20/60 s110 h-20/90 s130 h40/80 s110 h0/90 s160 h-15/150 s140 h0/170 s250',
     elevation: [[0, 8], [0.08, 14], [0.25, 72], [0.5, 166], [0.75, 250], [0.87, 272], [1, 274]],
     width: 9.4, mountain: -1, tilt: 0.5, relief: 48, mesa: 0.55, grip: 1, seed: 55, palms: 0.5, forest: 0.75, grass: 0.7, rock: 'laterite',
-    mood: { ...gold, sunEl: 26, sunAz: -50, sunPower: 3.6, sunColor: '#ffe0b4', zenith: '#3f79b3', horizon: '#dfe2d8', glow: '#ffe2b0', cover: 0.36, fog: [0.0012, 0.0014, 0.0009], fogTint: '#fbfaf2', wet: 0, warm: 0.012 },
+    mood: { ...night, sunEl: 26, sunAz: -50, fog: [0.003, 0.004, 0.0026], wet: 0.22 },
     landmarks: [{ kind: 'village', at: 0.03, side: -1 }, { kind: 'shrine', at: 0.14, side: 1 }, { kind: 'hoarding', at: 0.3, side: 1, text: 'EIGHT BENDS · ONE BRAKE PEDAL' }, { kind: 'teastall', at: 0.505, side: 1, text: 'वडा पाव · VADA PAV' }, { kind: 'viewpoint', at: 0.77, side: 1 }, { kind: 'windmills', at: 0.95, side: -1 }],
   },
   {
     night: true, id: 'chorla', no: 6, name: 'Chorla Ghat', native: 'चोर्ला घाट', from: 'Goa border', to: 'Belagavi', state: 'Goa / Karnataka',
-    blurb: 'Under the canopy from border to rim. Left-right-left until your hands find the beat.',
-    tags: ['Deep canopy', 'Chicanes', 'Dappled light'],
+    blurb: 'Black forest, fireflies, and a tunnel of your own light. Left-right-left until your hands find the beat.',
+    tags: ['Night', 'Deep canopy', 'Chicanes'],
     path: 's230 h-35/80 s60 h30/60 s60 h-32/55 s60 h35/55 s70 h-30/60 s90 h48/50 s60 h-20/46 s60 h42/48 s60 h-40/46 s90 h-80/34 s90 h60/20 s90 h-10/46 s60 h45/44 s60 h-25/44 s60 h38/46 s70 h-44/48 s90 h20/52 s60 h-38/50 s60 h34/50 s80 h78/36 s80 h-60/21 s110 h0/50 s60 h35/60 s60 h-30/56 s70 h28/64 s90 h-18/90 s130 h0/120 s250',
     elevation: [[0, 16], [0.08, 22], [0.3, 82], [0.6, 168], [0.84, 228], [0.92, 236], [1, 237]],
     width: 9.4, mountain: 1, tilt: 0.55, relief: 44, mesa: 0.25, grip: 0.97, seed: 66, palms: 0.7, forest: 1, grass: 0.3, rock: 'laterite',
-    mood: { ...gold, sunEl: 34, sunAz: 40, sunPower: 3.8, sunColor: '#ffe6bd', zenith: '#4a83b0', horizon: '#dbe3d6', glow: '#fff0c8', cover: 0.45, fog: [0.0024, 0.0034, 0.0018], fogTop: 40, fogTint: '#f2f8ea', wet: 0.2, warm: 0.01 },
+    mood: { ...night, sunEl: 34, sunAz: 40, sunPower: 0.2, sunColor: '#9fc4ee', exposure: 1.95, fog: [0.005, 0.007, 0.004], fogTop: 30, wet: 0.34 },
     landmarks: [{ kind: 'checkpost', at: 0.07, text: 'GOA BORDER · गोंय' }, { kind: 'shrine', at: 0.24, side: 1 }, { kind: 'waterfall', at: 0.4, side: 1, size: 1 }, { kind: 'teastall', at: 0.55, side: -1, text: 'CHAI · KOKUM · सरबत' }, { kind: 'hoarding', at: 0.7, side: -1, text: 'TIGERS DO NOT USE INDICATORS' }, { kind: 'viewpoint', at: 0.9, side: -1 }],
   },
   {
@@ -121,12 +124,12 @@ export const ROUTES: RouteDef[] = [
   },
   {
     crests: 2, night: true, id: 'shiradi', no: 9, name: 'Shiradi Ghat', native: 'ಶಿರಾಡಿ ಘಾಟಿ', from: 'Gundya', to: 'Sakleshpur', state: 'Karnataka',
-    blurb: 'A wide canyon highway under the railway bridges. Room to hold it sideways in fourth.',
-    tags: ['Wide', 'Drift zones', 'Rail bridges'],
+    blurb: 'A moonlit canyon highway under the railway bridges. Room to hold it sideways in fourth while the night train passes.',
+    tags: ['Night', 'Wide', 'Drift zones'],
     path: 's300 h30/150 s150 h-30/120 s170 h40/95 s140 h-44/85 s160 h26/100 s180 h74/60 s120 h-40/52 s160 h20/110 s170 h-52/80 s150 h30/72 s170 h-26/120 s190 h48/80 s140 h-30/76 s180 h16/160 s200 h0/190 s280',
     elevation: [[0, 20], [0.08, 26], [0.3, 78], [0.6, 150], [0.84, 208], [0.93, 216], [1, 217]],
     width: 12.6, wide: [[0.16, 0.24, 2], [0.4, 0.5, 2.4], [0.7, 0.78, 2]], bridges: [[0.58, 80]], mountain: 1, tilt: 0.85, relief: 58, mesa: 0.2, grip: 0.98, seed: 99, palms: 0.6, forest: 0.95, grass: 0.4, rock: 'mixed',
-    mood: { ...gold, sunEl: 19, sunAz: 52, sunPower: 3.5, sunColor: '#ffdcae', zenith: '#4883ad', horizon: '#e2dfcb', glow: '#ffd69a', cover: 0.5, fog: [0.0022, 0.0028, 0.0016], fogTop: 50, fogTint: '#f6faee', wet: 0.16 },
+    mood: { ...night, sunEl: 19, sunAz: 52, sunPower: 0.42, fog: [0.0045, 0.0055, 0.0032], fogTop: 46, wet: 0.42 },
     landmarks: [{ kind: 'village', at: 0.03, side: -1 }, { kind: 'railbridge', at: 0.205, size: 1 }, { kind: 'waterfall', at: 0.35, side: 1, size: 1.3 }, { kind: 'railbridge', at: 0.47, size: 1.15 }, { kind: 'teastall', at: 0.64, side: -1, text: 'FILTER COFFEE · ಕಾಫಿ' }, { kind: 'railbridge', at: 0.735, size: 1.05 }, { kind: 'checkpost', at: 0.915, text: 'FOREST CHECKPOST · ಅರಣ್ಯ' }],
   },
   {
