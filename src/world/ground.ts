@@ -18,22 +18,22 @@ export function groundMaterial(r: THREE.WebGLRenderer, hf: Heightfield) {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aux; varying vec3 vWp, vWn, vAux;').replace('#include <project_vertex>', '#include <project_vertex>\n vWp = (modelMatrix * vec4(transformed, 1.)).xyz; vWn = objectNormal; vAux = aux;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
       varying vec3 vWp, vWn, vAux; uniform sampler2D tG, tGn, tS, tSn, tL, tLn, tA, tAn, tB, tBn; uniform vec2 uRock; uniform vec4 uGrass; ${SURF_GLSL} vec3 gN; float gR, gAo, gRk;
-      vec4 two(sampler2D t, vec2 u, float k){ ${L ? 'return texture2D(t, u);' : ''} return mix(texture2D(t, u), texture2D(t, mat2(.8, -.6, .6, .8) * u * .31 + 3.7), k); }
+      vec2 gDx, gDy; vec4 two(sampler2D t, float s, float k){ vec2 u = vWp.xz * s, a = gDx * s, b = gDy * s; ${L ? 'return textureGrad(t, u, a, b);' : ''} mat2 m = mat2(.8, -.6, .6, .8); vec4 c = textureGrad(t, u, a, b); if (k < .02) return c; return mix(c, textureGrad(t, m * u * .31 + 3.7, m * a * .31, m * b * .31), k); }
       void rock(sampler2D t, sampler2D n, float sc, out vec4 c, out vec4 q, out vec3 off){ ${L ? 'vec2 uv = (abs(vWn.x) > abs(vWn.z) ? vWp.zy : vWp.xy) * sc; c = sq(mix(texture2D(t, uv), texture2D(t, uv * .17 + .3), smoothstep(40., 190., distance(vWp, cameraPosition)))); c.rgb *= 1.05; q = vec4(.5, .5, .9, .5 + .5 * c.a); off = vec3(0.); return;' : ''} vec2 w = pow(abs(normalize(vWn.xz + 1e-4)), vec2(4.)); w /= w.x + w.y; vec3 p = vWp * sc; vec4 n1 = texture2D(n, p.zy), n2 = texture2D(n, p.xy); c = sq(texture2D(t, p.zy)) * w.x + sq(texture2D(t, p.xy)) * w.y; q = n1 * w.x + n2 * w.y; off = vec3(0., n1.y * 2. - 1., n1.x * 2. - 1.) * w.x + vec3(n2.xy * 2. - 1., 0.) * w.y; vec4 big = texture2D(t, p.zy * vec2(.13, .19) + .3) * w.x + texture2D(t, p.xy * vec2(.13, .19) + .3) * w.y; c.rgb *= .5 + big.a * 1.15; float fr = smoothstep(60., 210., distance(vWp, cameraPosition)); c = mix(c, vec4(big.rgb * big.rgb * (.75 + .5 * sN(vWp.xz * .012 + vWp.y * .03)), big.a), fr * .88); off *= 1. - fr * .75; }`)
       .replace('#include <map_fragment>', `{
-        gRk = 0.; float dist = length(vWp - cameraPosition), far = smoothstep(60., 320., dist), mac = sN(vWp.xz * .021) * .6 + sN(vWp.xz * .083) * .4, fine = sN(vWp.xz * .7), slope = 1. - vWn.y;
+        gRk = 0.; gDx = dFdx(vWp.xz); gDy = dFdy(vWp.xz); float dist = length(vWp - cameraPosition), far = smoothstep(60., 320., dist), mac = sN(vWp.xz * .021) * .6 + sN(vWp.xz * .083) * .4, fine = sN(vWp.xz * .7), slope = 1. - vWn.y;
         float k = mix(smoothstep(.35, .65, sN(vWp.xz * .13)), .5, far);
         // what grows here
         float alt = clamp(vWp.y / uGrass.y, 0., 1.3), woods = clamp(vAux.y + (mac - .5) * .7, 0., 1.);
-        vec4 gc = sq(two(tG, vWp.xz * .42, k)), gn = ${L ? 'vec4(.5, .5, .9, .8)' : 'two(tGn, vWp.xz * .42, k)'}, lc = sq(two(tL, vWp.xz * .38, k)), ln = ${L ? 'vec4(.5, .5, .9, .7)' : 'two(tLn, vWp.xz * .38, k)'}, sc = sq(two(tS, vWp.xz * .36, k)), sn = ${L ? 'vec4(.5, .5, .9, .8)' : 'two(tSn, vWp.xz * .36, k)'};
+        bool hasL = woods > .2, hasS = vAux.x > .03, nearN = dist < 170.; vec4 flatN = vec4(.5, .5, .9, .8), gc = sq(two(tG, .42, k)), gn = flatN, lc = vec4(0., 0., 0., .5), ln = flatN, sc = vec4(0., 0., 0., .5), sn = flatN; if (hasL) lc = sq(two(tL, .38, k)); if (hasS) sc = sq(two(tS, .36, k)); ${L ? '' : 'if (nearN) { gn = two(tGn, .42, k); if (hasL) ln = two(tLn, .38, k); if (hasS) sn = two(tSn, .36, k); }'}
         vec3 lush = mix(vec3(1.02, 1.06, .82), vec3(1.55, 1.34, .82), smoothstep(.3, 1., alt) * uGrass.x * .8 * (1. - uGrass.z * .7)) * mix(.72, 1.25, mac);
         gc.rgb *= lush; gc.rgb = mix(gc.rgb, vec3(dot(gc.rgb, vec3(.33))) * vec3(1.7, 1.45, .8), .22 * (1. - uGrass.z));
-        float wl = smoothstep(.45, .75, woods + (lc.a - gc.a) * .5); vec4 c = mix(gc, lc, wl), q = mix(gn, ln, wl);
+        float wl = hasL ? smoothstep(.45, .75, woods + (lc.a - gc.a) * .5) : 0.; vec4 c = mix(gc, lc, wl), q = mix(gn, ln, wl);
         // from far away a wood is its crowns: lumpy, dark in the gaps
-        float crown = sN(vWp.xz * .16) * .6 + sN(vWp.xz * .37 + 5.) * .4; vec3 cn = ${L ? 'vec3(0.)' : 'vec3(sN(vWp.xz * .16 + vec2(.5, 0.)) - sN(vWp.xz * .16 - vec2(.5, 0.)), 0., sN(vWp.xz * .16 + vec2(0., .5)) - sN(vWp.xz * .16 - vec2(0., .5)))'};
+        float crown = sN(vWp.xz * .16) * .6 + sN(vWp.xz * .37 + 5.) * .4; vec3 cn = ${L ? 'vec3(0.)' : 'far < .01 ? vec3(0.) : vec3(sN(vWp.xz * .16 + vec2(.5, 0.)) - sN(vWp.xz * .16 - vec2(.5, 0.)), 0., sN(vWp.xz * .16 + vec2(0., .5)) - sN(vWp.xz * .16 - vec2(0., .5)))'};
         vec3 can = mix(vec3(.018, .030, .012), vec3(.085, .118, .036), smoothstep(.25, .8, crown)) * mix(.8, 1.35, mac); float cw = far * smoothstep(.35, .6, woods) * smoothstep(.62, .4, slope); c.rgb = mix(c.rgb, can, cw);
         // earth at the roadside, washed down in tongues
-        float so = smoothstep(.42, .72, vAux.x + (sc.a - .45) * .55 + (mac - .5) * .5); c = mix(c, sc, so); q = mix(q, sn, so);
+        float so = hasS ? smoothstep(.42, .72, vAux.x + (sc.a - .45) * .55 + (mac - .5) * .5) : 0.; c = mix(c, sc, so); q = mix(q, sn, so);
         vec3 off = vec3(q.x * 2. - 1., 0., q.y * 2. - 1.) * 1.1 * (1. - far * .7) - cn * cw * 1.6;
         // rock wherever it is too steep for soil
         if (slope > .12) { float lat = 1. - smoothstep(uRock.x - uRock.y, uRock.x + uRock.y, vWp.y + (mac - .5) * 60.); vec4 rc, rq; vec3 ro;

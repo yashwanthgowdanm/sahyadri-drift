@@ -23,7 +23,7 @@ export class Game {
     this.poses(1 / 60); this.rig.snap(); this.place(1 / 60); this.world.look.sharp(this.car.root, ...this.rivals.slice(0, 7).map((m) => m.root));
     await tick(0.96, 'Warming the tyres'); this.r.compile(sc, this.cam); this.world.update(1 / 60, 0, this.vel); this.world.look.render(); await tick(1, 'Ready'); this.world.look.prev = null;
   }
-  resize() { const w = innerWidth, h = innerHeight; this.dpr = Math.min(devicePixelRatio || 1, this.q.dpr); this.r.setPixelRatio(this.dpr); this.r.setSize(w, h, false); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); }
+  resize() { const w = innerWidth, h = innerHeight; this.dpr = Math.min(devicePixelRatio || 1, this.q.dpr, Math.sqrt(this.q.pixels / (w * h))); this.r.setPixelRatio(this.dpr); this.r.setSize(w, h, false); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); }
 
   /** One displayed frame. */
   frame(dt: number, c: Controls) {
@@ -58,8 +58,8 @@ export class Game {
 
   /** Keeps the game smooth on slower machines: measure, then give up the least visible things first. */
   private watch(dt: number) {
-    if (document.hidden || dt >= 0.1) return; this.frames++; this.slow += dt; if (this.slow < 2) return; this.fps = this.frames / this.slow; this.frames = 0; this.slow = 0; if (this.time < 5 || this.fps > 44 || this.stepDown > 4 || this.noStep) return; const L = this.world.look, s = this.stepDown++; if (this.q.lite) { if (s < 3) { this.q.dpr *= 0.84; this.resize(); } return; } if (s === 4) { if (this.fps < 38) this.onTooSlow(); return; }
-    if (s === 0) { this.q.dpr = Math.max(1, this.q.dpr * 0.78); this.resize(); } else if (s === 1) { L.o.steps = Math.max(6, L.o.steps >> 1); L.o.blur = this.q.blur = 0; } else if (s === 2) { this.q.dpr = 0.85; this.resize(); L.o.bloom = 0; } else { const sun = this.world.sky.sun; sun.shadow.mapSize.set(1024, 1024); sun.shadow.map?.dispose(); sun.shadow.map = null as never; }
+    if (document.hidden || dt >= 0.1) return; this.frames++; this.slow += dt; if (this.slow < 2) return; this.fps = this.frames / this.slow; this.frames = 0; this.slow = 0; if (this.time < 5 || this.fps > 44 || this.stepDown > 4 || this.noStep) return; const L = this.world.look, s = this.stepDown++; if (this.q.lite) { if (s < 3) { this.q.pixels *= 0.72; this.resize(); } return; } if (s === 4) { if (this.fps < 38) this.onTooSlow(); return; }
+    if (s === 0) { this.q.pixels = innerWidth * innerHeight * this.dpr ** 2 * 0.65; this.resize(); } else if (s === 1) { L.o.steps = Math.max(6, L.o.steps >> 1); L.o.blur = this.q.blur = 0; } else if (s === 2) { this.q.pixels *= 0.7; this.resize(); L.o.bloom = 0; } else { const sun = this.world.sky.sun; sun.shadow.mapSize.set(1024, 1024); sun.shadow.map?.dispose(); sun.shadow.map = null as never; }
   }
   noStep = false; onTooSlow: () => void = () => {};
 

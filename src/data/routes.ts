@@ -35,7 +35,7 @@ export interface RouteDef {
 }
 
 const gold: Mood = { sunEl: 11, sunAz: 28, sunPower: 3.4, sunColor: '#ffc78a', zenith: '#4d7fae', horizon: '#f0c9a0', glow: '#ffb469', cloud: '#fff1e2', ground: '#5d5a48', cover: 0.42, light: 1, exposure: 1.05, fog: [0.0016, 0.0022, 0.0012], fogTop: 70, fogTint: '#fff4e6', rain: 0, wet: 0.12, warm: 0.02 };
-const mist: Mood = { sunEl: 16, sunAz: -35, sunPower: 1.5, sunColor: '#ffe9cf', zenith: '#8ea3b0', horizon: '#d8dcd6', glow: '#fff0d8', cloud: '#eef1f0', ground: '#4f5648', cover: 0.8, light: 1.05, exposure: 1.08, fog: [0.004, 0.0085, 0.004], fogTop: 34, fogTint: '#f4f8f8', rain: 0, wet: 0.45, warm: 0 };
+const mist: Mood = { sunEl: 16, sunAz: -35, sunPower: 1.5, sunColor: '#ffe9cf', zenith: '#8ea3b0', horizon: '#d8dcd6', glow: '#fff0d8', cloud: '#eef1f0', ground: '#4f5648', cover: 0.8, light: 1.05, exposure: 1.08, fog: [0.0036, 0.0066, 0.0034], fogTop: 34, fogTint: '#f4f8f8', rain: 0, wet: 0.45, warm: 0 };
 const monsoon: Mood = { sunEl: 22, sunAz: 150, sunPower: 0.9, sunColor: '#e9eef2', zenith: '#66747d', horizon: '#b9c3c4', glow: '#dfe6e4', cloud: '#c9d1d3', ground: '#3f473d', cover: 0.97, light: 1.05, exposure: 1.1, fog: [0.0035, 0.006, 0.0045], fogTop: 60, fogTint: '#eef4f6', rain: 1, wet: 0.62, warm: -0.015 };
 
 export const ROUTES: RouteDef[] = [
